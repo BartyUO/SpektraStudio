@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spektra Studio</title>
+<link rel="stylesheet" href="css/studio.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Spektra <span>Studio</span></div>
+  <div class="proj">
+    <button class="ghost" data-cmd="open" title="Open files (Ctrl+O)" data-i18n-title="Open files (Ctrl+O)" data-i18n="Open">Open</button>
+    <button class="ghost" data-cmd="openDir" title="Open instrument folder" data-i18n-title="Open instrument folder" data-i18n="Folder">Folder</button>
+    <button class="ghost" data-cmd="save" title="Save project (Ctrl+S)" data-i18n-title="Save project (Ctrl+S)" data-i18n="Save">Save</button>
+    <button class="ghost icon" data-cmd="undo" title="Undo (Ctrl+Z)" data-i18n-title="Undo (Ctrl+Z)">↶</button>
+    <button class="ghost icon" data-cmd="redo" title="Redo (Ctrl+Y)" data-i18n-title="Redo (Ctrl+Y)">↷</button>
+  </div>
+  <nav class="modules" id="modules">
+    <button data-mod="prep" class="on"><span data-i18n="Preparation">Preparation</span> <small id="modPrepCount"></small></button>
+    <button data-mod="analysis" data-i18n="Analysis">Analysis</button>
+    <button data-mod="figure" data-i18n="Figure">Figure</button>
+  </nav>
+  <div class="tools">
+    <button class="ghost" data-cmd="palette" title="Search commands (Ctrl+K)" data-i18n-title="Search commands (Ctrl+K)">🔍 <span data-i18n="Search">Search</span></button>
+    <button class="ghost" data-cmd="demo" title="Load sample spectra" data-i18n-title="Load sample spectra" data-i18n="Demo">Demo</button>
+    <a class="ghost" href="index.html" title="Original interface" data-i18n-title="Original interface" data-i18n="Classic">Classic</a>
+    <select id="langSel" class="lang-sel" title="Language / Jazyk"></select>
+  </div>
+</header>
+
+<main class="shell">
+  <aside class="left" id="left">
+    <div class="pane-head"><span data-i18n="Spectra">Spectra</span><span class="sp"></span><button class="ghost icon sm" data-cmd="collapseLeft" title="Collapse panel" data-i18n-title="Collapse panel">‹</button></div>
+    <div class="ws-bar" id="wsBar" hidden></div>
+    <div class="spec-list" id="specList"></div>
+    <div class="left-foot" id="leftFoot"></div>
+  </aside>
+
+  <section class="center" id="center">
+    <div class="workbar" id="workbar"></div>
+    <div class="work" id="work"></div>
+  </section>
+
+  <aside class="right" id="right"></aside>
+</main>
+
+<footer class="status"><span id="status" data-i18n="Ready.">Ready.</span><span class="sp"></span><span id="cursorRead"></span></footer>
+
+<div class="drop-hint" id="dropHint" data-i18n="Drop spectrum files (SPA, JCAMP, CSV…)">Drop spectrum files (SPA, JCAMP, CSV…)</div>
+<div id="dialog" class="dialog" hidden><div class="dialog-card"><button class="dialog-x" data-close>✕</button><div id="dialogBody"></div></div></div>
+<div id="toasts" class="toasts"></div>
+<input type="file" id="fileInput" multiple hidden>
+
+<!-- computation modules shared with the classic interface (unchanged) -->
+<script src="js/core.js"></script>
+<script src="js/io.js"></script>
+<script src="js/proc.js"></script>
+<script src="js/fit.js"></script>
+<script src="js/ir.js"></script>
+<script src="js/macro.js"></script>
+<script src="js/series.js"></script>
+<script src="js/bruker.js"></script>
+<script src="js/agilent.js"></script>
+<script src="js/nmr.js"></script>
+<script src="lib/openchemlib/openchemlib.js"></script>
+<!-- Studio interface; translations first -->
+<script src="js/studio/i18n/cs.js"></script>
+<script src="js/studio/i18n/core-en.js"></script>
+<script src="js/studio/i18n/ir-en.js"></script>
+<script src="js/studio/i18n.js"></script>
+<script src="js/studio/store.js"></script>
+<script src="js/studio/chart.js"></script>
+<script src="js/studio/prep.js"></script>
+<script src="js/studio/bands.js"></script>
+<script src="js/studio/measure.js"></script>
+<script src="js/studio/analysis.js"></script>
+<script src="js/studio/figure.js"></script>
+<script src="js/studio/app.js"></script>
+<script src="js/studio/molecule.js"></script>
+<script src="js/studio/batch.js"></script>
+<script src="js/studio/workspace.js"></script>
+<script src="js/studio/ms.js"></script>
+<script src="js/studio/catalog.js"></script>
+<script src="js/studio/nmrtool.js"></script>
+</body>
+</html>

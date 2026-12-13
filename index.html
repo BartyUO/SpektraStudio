@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spektra – zpracování spekter</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<nav class="menubar">
+  <div class="brand"><span class="logo">∿</span> Spektra</div>
+  <div id="menus" class="menus"></div>
+  <div class="spacer"></div>
+  <button id="btnCmd" class="cmd-btn" title="Najde a spustí jakoukoli funkci podle názvu">🔍 Hledat funkci… <kbd>Ctrl+K</kbd></button>
+</nav>
+<header class="topbar">
+  <div class="tb-group">
+    <button id="btnOpen" class="primary" title="Otevřít soubory spekter nebo projekt (Ctrl+O). Soubory lze i přetáhnout do okna.">Otevřít…</button>
+    <button id="btnSaveProj" title="Uložit celý projekt – spektra, popisky, fit, nastavení (Ctrl+S)">Uložit projekt</button>
+    <div class="dropdown">
+      <button class="dd-toggle" title="Export obrázku nebo dat">Export ▾</button>
+      <div class="dd-menu">
+        <div class="dd-title">Obrázek</div>
+        <button data-export="png">PNG (rozměry a DPI z panelu Graf)</button>
+        <button data-export="svg">SVG (vektor – Inkscape, Word, LaTeX)</button>
+        <button data-export="pdf">PDF (přes tisk – „Uložit jako PDF“)</button>
+        <button data-export="clip">Kopírovat obrázek do schránky</button>
+        <div class="dd-title">Data</div>
+        <button data-export="csv">CSV – aktivní spektrum</button>
+        <button data-export="csvsel">CSV – vybraná spektra</button>
+        <button data-export="csvcz">CSV (středník, desetinná čárka) – vybraná</button>
+        <button data-export="jdx">JCAMP-DX – aktivní spektrum</button>
+      </div>
+    </div>
+  </div>
+  <div class="tb-group">
+    <button id="btnUndo" title="Zpět (Ctrl+Z)">↶</button>
+    <button id="btnRedo" title="Znovu (Ctrl+Y)">↷</button>
+  </div>
+  <div class="tb-group tools" id="tools">
+    <button data-tool="zoom" title="Lupa (Z): tažením vyberte oblast, kolečko myši = zoom osy X, Shift+kolečko = osa Y, pravé tlačítko = zpět, dvojklik = celé spektrum">Lupa</button>
+    <button data-tool="pan" title="Posun (H): tažením posouváte graf (kdykoli také mezerník + tažení nebo prostřední tlačítko)">Posun</button>
+    <button data-tool="baseline" title="Body baseline (B): klik = přidat bod, tažení = posun, pravé tlačítko = smazat">Baseline</button>
+    <button data-tool="peaks" title="Popisky píků (P): klik poblíž píku = popsat, pravé tlačítko = smazat">Píky</button>
+    <button data-tool="integrate" title="Integrace (I): tažením vyberte oblast pro výpočet plochy, pravé tlačítko = smazat">Integrace</button>
+    <button data-tool="fit" title="Fit (F): tažení = rozsah fitu, klik = přidat pík, tažení značky = posun píku, pravé tlačítko = smazat pík">Fit</button>
+    <button data-tool="measure" title="Měření (M): tažením změříte Δx a Δy">Měření</button>
+    <button data-tool="text" title="Text (T): klik = vložit popisek, tažení = posun, dvojklik = úprava, pravé tlačítko = smazat">Text</button>
+  </div>
+  <div class="tb-group">
+    <button id="btnAuto" title="Zobrazit vše (A nebo dvojklik do grafu)">⤢ Vše</button>
+    <button id="btnAutoY" title="Přizpůsobit osu Y aktuálnímu výřezu (Y)">↕ Y</button>
+    <button id="btnZoomBack" title="Předchozí zoom (Backspace)">⟲ Zoom</button>
+  </div>
+  <div class="spacer"></div>
+  <button id="btnDemo" title="Načíst ukázková spektra (IR, UV-Vis)">Ukázka</button>
+  <button id="btnHelp" title="Nápověda (F1)">?</button>
+</header>
+
+<main class="layout">
+  <!-- ===== levý panel: seznam spekter ===== -->
+  <aside class="left panel">
+    <div class="panel-head">
+      <span>Spektra</span>
+      <div class="mini-btns">
+        <button id="btnShowAll" title="Zobrazit / skrýt vše">👁</button>
+        <button id="btnDup" title="Duplikovat aktivní">⧉</button>
+        <button id="btnUp" title="Posunout nahoru">▲</button>
+        <button id="btnDown" title="Posunout dolů">▼</button>
+        <button id="btnDel" title="Odstranit vybraná (Delete)">✕</button>
+      </div>
+    </div>
+    <div id="specList" class="spec-list"></div>
+    <div class="list-foot" id="listFoot">Klik = aktivní · Ctrl+klik = výběr více · dvojklik = přejmenovat</div>
+  </aside>
+  <div class="splitter" data-side="left" title="Táhnutím změníte šířku panelu, dvojklik nebo [ = skrýt/zobrazit"><button class="sp-btn" tabindex="-1"></button></div>
+
+  <!-- ===== střed: graf ===== -->
+  <section class="center">
+    <div class="plotwrap" id="plotwrap">
+      <canvas id="plot"></canvas>
+      <div id="emptyHint" class="empty-hint">
+        <div class="big">Přetáhněte sem soubory spekter</div>
+        <div>nebo klikněte na <b>Otevřít…</b> · CSV, TXT, DPT, JCAMP-DX, Thermo OMNIC SPA, SPC, Bruker OPUS, Excel XLSX</div>
+        <div class="small">Data lze také vložit ze schránky (Ctrl+V), např. dva sloupce zkopírované z Excelu.</div>
+        <div class="small">Všechny funkce najdete v menu nahoře, pravým tlačítkem v grafu i v seznamu, nebo přes <kbd>Ctrl</kbd>+<kbd>K</kbd> (hledání funkce podle názvu).</div>
+        <button id="btnRestore" class="restore-btn" hidden></button>
+      </div>
+      <div id="dropOverlay" class="drop-overlay">Pusťte soubory pro načtení</div>
+    </div>
+    <div id="recipe" class="recipe" hidden></div>
+    <footer class="status">
+      <span id="stCursor" class="st-cursor">x: –  y: –</span>
+      <span id="stActive" class="st-active"></span>
+      <span id="stMsg" class="st-msg"></span>
+      <span id="stTool" class="st-tool"></span>
+    </footer>
+  </section>
+
+  <div class="splitter" data-side="right" title="Táhnutím změníte šířku panelu, dvojklik nebo ] = skrýt/zobrazit"><button class="sp-btn" tabindex="-1"></button></div>
+  <!-- ===== pravý panel ===== -->
+  <aside class="right panel">
+    <nav class="tabs" id="tabs">
+      <button data-tab="assist" title="Asistent – zkontroluje spektrum a navrhne kroky">✨ Asistent</button>
+      <button data-tab="proc" class="active">Zpracování</button>
+      <button data-tab="peaks">Píky</button>
+      <button data-tab="fit">Fit</button>
+      <button data-tab="integ">Integrace</button>
+      <button data-tab="series" title="Série spekter: kalibrace (Lambert–Beer), kinetika, trend">Série</button>
+      <button data-tab="graph">Graf</button>
+      <button data-tab="info" title="Informace o spektru, metadata, historie úprav">ℹ</button>
+    </nav>
+
+    <!-- ===== ASISTENT ===== -->
+    <div class="tab-body" data-tab="assist" hidden>
+      <div id="assistBox" class="assist"></div>
+    </div>
+
+    <!-- ===== ÚPRAVY ===== -->
+    <div class="tab-body" data-tab="proc">
+      <details class="acc" data-sec="baseline" open>
+        <summary>Korekce baseline</summary>
+        <div class="acc-body">
+          <label class="row">Metoda
+            <select id="blMethod">
+              <option value="anchors">Ruční body (klikání do grafu)</option>
+              <option value="als">ALS – automatická</option>
+              <option value="arpls">arPLS – automatická</option>
+              <option value="rubber">Rubberband (konvexní obal)</option>
+              <option value="poly">Polynom (iterativní)</option>
+              <option value="adaptive">Adaptivní – hrubost (minimum + průměr)</option>
+              <option value="rolling">Rolling ball</option>
+              <option value="const">Konstanta (minimum)</option>
+            </select>
+          </label>
+          <div class="bl-opt" data-m="anchors">
+            <label class="row">Proložení bodů
+              <select id="blInterp">
+                <option value="pchip">PCHIP – hladké, bez překmitů</option>
+                <option value="spline">Kubický spline</option>
+                <option value="linear">Lomená čára</option>
+              </select>
+            </label>
+            <label class="chk"><input type="checkbox" id="blSnap" checked> Přichytit body ke křivce</label>
+            <div class="btn-row">
+              <button id="blSuggest" title="Navrhne body v minimech spektra – pak je můžete upravit">Navrhnout body</button>
+              <button id="blClear">Smazat body</button>
+            </div>
+            <p class="hint">Klik do grafu = nový bod, tažení = posun, pravé tlačítko = smazat. Body se při „Použít na vybraná“ přenesou na ostatní spektra (stejné polohy x).</p>
+          </div>
+          <div class="bl-opt" data-m="als arpls">
+            <label class="row">Tuhost λ = <b id="blLamVal">1e5</b>
+              <input type="range" id="blLam" min="1" max="13" step="0.1" value="5">
+            </label>
+            <label class="row bl-opt" data-m="als">Asymetrie p
+              <input type="number" id="blP" value="0.01" min="0.0001" max="0.5" step="0.005">
+            </label>
+            <p class="hint">Vyšší λ = hladší baseline. IR obvykle 10⁴–10⁷, Raman 10⁵–10⁸.</p>
+          </div>
+          <div class="bl-opt" data-m="poly">
+            <label class="row">Stupeň polynomu <input type="number" id="blDeg" value="3" min="0" max="10"></label>
+          </div>
+          <div class="bl-opt" data-m="adaptive">
+            <div class="row2">
+              <label title="Šířka okna klouzavého minima a následného průměru. Menší = baseline těsněji sleduje spodek spektra.">Hrubost <input type="number" id="blCoarse" value="15" min="1" step="any"></label>
+              <label>v <select id="blCoarseU"><option value="pct" selected>% spektra</option><option value="pts">bodech</option><option value="x">jednotkách x</option></select></label>
+            </div>
+            <input type="range" id="blCoarseR" min="1" max="50" step="0.5" value="15" title="Hrubost – táhnutím uvidíte náhled">
+            <label class="row" title="Posune baseline nahoru (+) nebo dolů (−) v jednotkách y">Posun baseline <input type="number" id="blOff" value="0" step="any"></label>
+            <p class="hint"><span id="blCoarseInfo"></span><br>Klouzavé minimum a pak klouzavý průměr se stejným oknem; jeden průchod, bez fitování. Vhodné na široké pozadí (fluorescence u Ramanu, prohnutá IR baseline). Menší hrubost = těsnější baseline; když „ukusuje“ píky, hrubost zvyšte.</p>
+          </div>
+          <div class="bl-opt" data-m="rolling">
+            <label class="row">Poloměr (body) <input type="number" id="blRad" value="60" min="2" max="5000"></label>
+          </div>
+          <label class="chk"><input type="checkbox" id="blAbove"> Baseline nad spektrem (píky dolů, %T)</label>
+          <label class="row">Korekce
+            <select id="blMode">
+              <option value="subtract">Odečíst baseline</option>
+              <option value="divide">Dělit baseline (transmitance → 100 %)</option>
+            </select>
+          </label>
+          <label class="chk"><input type="checkbox" id="blKeep"> Uložit baseline jako samostatné spektrum</label>
+          <div class="btn-row">
+            <button class="primary" id="blApply">Použít na aktivní</button>
+            <button id="blApplySel">Použít na vybraná</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc" data-sec="smooth">
+        <summary>Vyhlazení</summary>
+        <div class="acc-body">
+          <label class="row">Metoda
+            <select id="smMethod">
+              <option value="sg">Savitzky–Golay</option>
+              <option value="ma">Klouzavý průměr</option>
+              <option value="gauss">Gaussovo okno</option>
+              <option value="median">Medián (odstranění špiček)</option>
+            </select>
+          </label>
+          <label class="row">Okno (body) <input type="number" id="smWin" value="11" min="3" max="501" step="2"></label>
+          <label class="row sm-opt" data-m="sg">Řád polynomu <input type="number" id="smOrd" value="2" min="1" max="6"></label>
+          <div class="btn-row">
+            <button class="primary" id="smApply">Použít na aktivní</button>
+            <button id="smApplySel">Použít na vybraná</button>
+          </div>
+          <p class="hint">Červeně se zobrazuje náhled výsledku.</p>
+        </div>
+      </details>
+
+      <details class="acc" data-sec="norm">
+        <summary>Normalizace</summary>
+        <div class="acc-body">
+          <label class="row">Způsob
+            <select id="nmMode">
+              <option value="max">Maximum = 1</option>
+              <option value="maxRange">Maximum v rozsahu = 1</option>
+              <option value="atX">Hodnota v bodě x = 1</option>
+              <option value="minmax">Min–max (0 až 1)</option>
+              <option value="area">Plocha = 1</option>
+              <option value="vector">Vektorová (‖y‖ = 1)</option>
+              <option value="snv">SNV (střed 0, σ = 1)</option>
+              <option value="zeroMin">Posun minima na 0</option>
+            </select>
+          </label>
+          <div class="nm-opt" data-m="maxRange">
+            <div class="row2"><label>od <input type="number" id="nmA" step="any"></label><label>do <input type="number" id="nmB" step="any"></label></div>
+            <button id="nmZoom" class="link">← vzít z aktuálního zoomu</button>
+          </div>
+          <div class="nm-opt" data-m="atX"><label class="row">x = <input type="number" id="nmX" step="any"></label></div>
+          <div class="btn-row">
+            <button class="primary" id="nmApply">Použít na aktivní</button>
+            <button id="nmApplySel">Použít na vybraná</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc" data-sec="deriv">
+        <summary>Derivace</summary>
+        <div class="acc-body">
+          <label class="row">Řád <select id="dvOrd"><option value="1">1. derivace</option><option value="2">2. derivace</option></select></label>
+          <label class="row">Okno S-G (body) <input type="number" id="dvWin" value="11" min="5" max="301" step="2"></label>
+          <label class="row">Polynom <input type="number" id="dvPoly" value="3" min="2" max="6"></label>
+          <div class="btn-row"><button class="primary" id="dvApply">Vytvořit derivaci (nové spektrum)</button></div>
+        </div>
+      </details>
+
+      <details class="acc" data-sec="arith">
+        <summary>Aritmetika a odečítání spekter</summary>
+        <div class="acc-body">
+          <div class="sub">S konstantou</div>
+          <div class="row2">
+            <select id="arOp"><option value="add">+</option><option value="sub">−</option><option value="mul">×</option><option value="div">÷</option></select>
+            <input type="number" id="arC" value="1" step="any">
+          </div>
+          <div class="btn-row"><button id="arApply">Na aktivní</button><button id="arApplySel">Na vybraná</button></div>
+          <div class="sub">Mezi spektry (A = aktivní)</div>
+          <label class="row">Spektrum B <select id="arB"></select></label>
+          <label class="row">Operace
+            <select id="arBOp"><option value="sub">A − k·B (odečtení)</option><option value="add">A + k·B</option><option value="div">A ÷ B (poměr)</option><option value="mul">A × B</option></select>
+          </label>
+          <label class="row ar-k">Faktor k = <input type="number" id="arK" value="1" step="0.01"></label>
+          <input type="range" id="arKs" class="ar-k" min="0" max="2" step="0.001" value="1">
+          <p class="hint ar-k">Táhněte posuvníkem a sledujte náhled (např. odečtení rozpouštědla, vodní páry, CO₂).</p>
+          <div class="btn-row"><button class="primary" id="arBApply">Vytvořit výsledek</button></div>
+          <div class="sub">Vybraná spektra</div>
+          <div class="btn-row"><button id="arAvg" title="Průměr vybraných spekter; směrodatná odchylka se uloží jako chyba (σ)">Průměr</button><button id="arSum">Součet</button></div>
+        </div>
+      </details>
+
+      <details class="acc" data-sec="conv">
+        <summary>Převody jednotek</summary>
+        <div class="acc-body">
+          <div class="sub">Osa Y</div>
+          <div class="row2"><select id="cvY"></select><button id="cvYApply">Převést</button></div>
+          <div class="btn-row"><button id="cvYApplySel">Převést vybraná</button></div>
+          <div class="sub">Osa X</div>
+          <div class="row2">
+            <select id="cvX"><option value="cm-1">Vlnočet (cm⁻¹)</option><option value="nm">Vlnová délka (nm)</option><option value="um">Vlnová délka (µm)</option><option value="eV">Energie (eV)</option></select>
+            <button id="cvXApply">Převést</button>
+          </div>
+          <div class="sub">Raman</div>
+          <div class="row2"><label>laser (nm) <input type="number" id="cvLaser" value="785" step="any"></label><button id="cvRaman" title="Převod absolutní vlnové délky rozptýleného světla (nm) na Ramanův posun (cm⁻¹)">nm → posun</button></div>
+          <div class="sub">Jen přeznačit jednotky (bez přepočtu)</div>
+          <div class="row2"><select id="cvSetX"></select><select id="cvSetY"></select></div>
+          <div class="btn-row"><button id="cvSet">Nastavit jednotky</button></div>
+        </div>
+      </details>
+
+      <details class="acc" data-sec="range">
+        <summary>Rozsah, posuny, převzorkování</summary>
+        <div class="acc-body">
+          <div class="btn-row"><button id="rgPick" class="primary" title="Pak táhněte v grafu přes oblast, kterou chcete vybrat">↔ Vybrat oblast tažením v grafu</button></div>
+          <div class="row2"><label>od <input type="number" id="rgA" step="any"></label><label>do <input type="number" id="rgB" step="any"></label></div>
+          <div class="btn-row">
+            <button id="rgZoom" class="link">← vzít z aktuálního zoomu</button>
+            <button id="rgPresetATR" class="link" title="Absorpce diamantového ATR krystalu">ATR diamant 1900–2400</button>
+            <button id="rgPresetCO2" class="link" title="Atmosférický CO₂">CO₂ 2280–2400</button>
+          </div>
+          <div class="btn-row">
+            <button id="rgDel" title="Odstraní body v oblasti – v grafu i v exportu zůstane mezera (křivka se nespojí)">✂ Vystřihnout (mezera)</button>
+            <button id="rgCut" title="Nahradí data v oblasti přímkou mezi okraji">Přemostit přímkou</button>
+            <button id="rgCrop" title="Ponechá jen data v oblasti">Oříznout na oblast</button>
+          </div>
+          <div class="sub">Vyplnit oblast šumem</div>
+          <p class="hint">Místo mezery nebo přímky: oblast nahradí „prázdné“ spektrum – přímka mezi okraji + šum odpovídající zbytku spektra. Vzor = místo, kde nic není (jen baseline a šum).</p>
+          <div class="row2"><label>vzor od <input type="number" id="rgRefA" step="any" placeholder="auto"></label><label>do <input type="number" id="rgRefB" step="any" placeholder="auto"></label></div>
+          <div class="btn-row">
+            <button id="rgRefPick" class="link" title="Táhněte v grafu přes místo bez pásů">↔ vybrat vzor tažením</button>
+            <button id="rgRefClear" class="link" title="Bez vzoru se použije bílý šum o velikosti odhadnuté z celého spektra">automaticky</button>
+          </div>
+          <div class="btn-row"><button id="rgNoise" title="Nahradí oblast od–do přímkou mezi okraji a šumem ze vzoru (funguje i na už vystřiženou mezeru)">≈ Vyplnit šumem</button></div>
+          <label class="chk"><input type="checkbox" id="rgAll"> Provést na všech vybraných spektrech</label>
+          <div class="sub">Posuny a krok</div>
+          <div class="row2"><label>Posun X o <input type="number" id="shX" value="0" step="any"></label><button id="shXApply">Použít</button></div>
+          <div class="row2"><label>Posun Y o <input type="number" id="shY" value="0" step="any"></label><button id="shYApply">Použít</button></div>
+          <div class="row2"><label>Nový krok X <input type="number" id="rsStep" value="1" step="any" min="0"></label><button id="rsApply">Převzorkovat</button></div>
+          <div class="sub">Obnova</div>
+          <div class="btn-row"><button id="btnReset" title="Vrátí aktivní spektrum do stavu po načtení">Vrátit na původní data</button></div>
+        </div>
+      </details>
+    </div>
+
+    <!-- ===== PÍKY ===== -->
+    <div class="tab-body" data-tab="peaks" hidden>
+      <div class="box">
+        <div class="sub">Automatické hledání</div>
+        <label class="row" title="Citlivost nastaví práh výšky píku vůči šumu a vůči nejsilnějšímu pásu.">Citlivost
+          <select id="pkSens"><option value="low">nízká – jen výrazné pásy</option><option value="mid" selected>střední</option><option value="high">vysoká – i slabé pásy</option><option value="custom">vlastní…</option></select>
+        </label>
+        <label class="chk" title="Píky nižší než zadaný podíl nejvyššího píku (měřeno od základní linie) se ignorují – šum pod hladinou se neoznačí."><input type="checkbox" id="pkLvlOn" checked> Hladina – jen píky nad prahem</label>
+        <div class="pk-lvl">
+          <div class="row2"><label title="Výška nad základní linií v % nejvyššího píku. Prázdné = automaticky (6× šum).">Práh (% nejvyššího píku) <input type="number" id="pkLvl" min="0" max="100" step="0.5" placeholder="auto"></label><button id="pkLvlAuto" class="link" title="Práh = 6× odhadnutý šum">auto</button></div>
+          <input type="range" id="pkLvlR" min="0" max="50" step="0.5" value="5">
+          <p class="hint" id="pkLvlInfo">V grafu je hladina oranžová čárkovaná čára (sleduje základní linii). Táhněte ji myší nahoru/dolů – píky se hned přepočítají.</p>
+        </div>
+        <label class="chk" title="Rameno = skrytý pás na boku silnějšího (minimum 2. derivace bez vlastního vrcholu). V grafu je označeno „sh“."><input type="checkbox" id="pkSh" checked> Označit i ramena (sh)</label>
+        <details id="pkAdv"><summary>Podrobné nastavení</summary>
+        <label class="row" title="Prominence = výška píku nad okolními údolími, v % rozsahu signálu.">Min. prominence (% rozsahu) <input type="number" id="pkProm" value="0.5" min="0" max="100" step="0.1"></label>
+        <label class="row" title="Pík musí být alespoň tolikrát vyšší (prominence) než místní šum. Odfiltruje zuby v zašuměných oblastech, např. pod 210 nm v UV. 0 = nefiltrovat.">Min. odstup od šumu (S/N) <input type="number" id="pkSNR" value="5" min="0" step="1"></label>
+        <label class="row">Min. vzdálenost (jednotky x) <input type="number" id="pkDist" value="0" min="0" step="any"></label>
+        <label class="row">Vyhlazení pro detekci (body, 0 = ne) <input type="number" id="pkSmooth" value="0" min="0" step="2"></label>
+        </details>
+        <label class="row">Hledat
+          <select id="pkMode"><option value="auto">automaticky (A: maxima, %T: minima)</option><option value="max">maxima</option><option value="min">minima</option></select>
+        </label>
+        <label class="chk"><input type="checkbox" id="pkInZoom" checked> Jen v aktuálním výřezu</label>
+        <div class="btn-row"><button class="primary" id="pkFind">Najít (aktivní)</button><button id="pkFindSel">Najít (vybraná)</button><button id="pkClear">Smazat</button></div>
+        <p class="hint">Ručně: nástroj <b>Píky</b> v liště, klikněte poblíž píku (přichytí se k vrcholu). Pravé tlačítko popisek smaže.</p>
+      </div>
+      <div class="box">
+        <div class="sub">Tabulka píků – aktivní spektrum</div>
+        <div class="tbl-wrap"><table class="tbl" id="pkTable"></table></div>
+        <div class="btn-row"><button id="pkCopy">Kopírovat (pro Excel)</button><button id="pkCsv">Export CSV</button></div>
+      </div>
+      <div class="box">
+        <div class="sub">Vzhled popisků</div>
+        <label class="chk"><input type="checkbox" id="pkShow" checked> Zobrazit popisky</label>
+        <label class="chk"><input type="checkbox" id="pkVert" checked> Svislý text</label>
+        <label class="row">Desetinná místa <select id="pkDec"><option value="-1">auto (cm⁻¹: 0, nm: 1)</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+        <label class="row">Barva <select id="pkColor"><option value="spectrum">podle spektra</option><option value="black">černá</option></select></label>
+        <label class="row">Velikost písma (pt) <input type="number" id="pkFs" value="9" min="5" max="30"></label>
+      </div>
+    </div>
+
+    <!-- ===== FIT ===== -->
+    <div class="tab-body" data-tab="fit" hidden>
+      <div class="box">
+        <div id="fitSpecInfo" class="fit-spec">Fit není zahájen.</div>
+        <div class="btn-row"><button class="primary" id="fitStart">Fitovat aktivní spektrum</button><button id="fitCancel">Ukončit fit</button></div>
+        <div class="row2"><label>od <input type="number" id="fitA" step="any"></label><label>do <input type="number" id="fitB" step="any"></label></div>
+        <button id="fitZoom" class="link">← rozsah z aktuálního zoomu</button>
+        <label class="row">Pozadí
+          <select id="fitBg"><option value="none">žádné</option><option value="const">konstanta</option><option value="linear" selected>lineární</option><option value="quad">kvadratické</option></select>
+        </label>
+        <label class="row">Profil nových píků
+          <select id="fitShape"><option value="gauss">Gauss</option><option value="lorentz">Lorentz</option><option value="pv">Pseudo-Voigt</option><option value="voigt">Voigt</option></select>
+        </label>
+        <div class="btn-row"><button id="fitGuess" title="Najde píky i ramena (2. derivace) v rozsahu">Navrhnout píky</button><button id="fitClearPk">Smazat píky</button><button id="fitAllShape" title="Nastaví zvolený profil všem píkům">Profil všem</button></div>
+        <p class="hint">V grafu (nástroj <b>Fit</b>): tažením nastavíte rozsah, klikem přidáte pík, trojúhelníček lze táhnout, pravé tlačítko pík smaže. Zámek = parametr je pevný.</p>
+      </div>
+      <div class="box">
+        <div class="sub">Píky (počáteční hodnoty)</div>
+        <div class="tbl-wrap"><table class="tbl fit-tbl" id="fitTable"></table></div>
+        <label class="chk"><input type="checkbox" id="fitWeights"> Vážit podle chyby σ ze souboru</label>
+        <label class="chk" title="Po vybrání oblasti tažením (nástroj Fit) se v ní rovnou navrhnou píky"><input type="checkbox" id="fitAutoGuess" checked> Po výběru oblasti rovnou navrhnout píky</label>
+          <label class="chk"><input type="checkbox" id="fitSameW"> Stejná šířka (FWHM) všech píků</label>
+        <div class="btn-row"><button class="primary big" id="fitRun">▶ Fitovat</button><button class="big" id="fitAuto" title="Sám najde počet píků: přidává píky tam, kde zbývá systematické reziduum, a ponechá jen statisticky průkazné (kritérium BIC). Vyzkouší profily Gauss, Lorentz a pseudo-Voigt a vybere nejlepší.">✨ Automaticky</button></div>
+      </div>
+      <div class="box" id="fitResBox" hidden>
+        <div class="sub">Výsledky <select id="fitErr" class="inline"><option value="se">± směrodatná chyba</option><option value="ci">± 95% interval</option></select></div>
+        <div id="fitStats" class="stats"></div>
+        <div class="tbl-wrap"><table class="tbl" id="fitResTable"></table></div>
+        <div class="btn-row"><button id="fitCopy">Kopírovat (pro Excel)</button><button id="fitCsv">Export CSV</button><button id="fitSave">Uložit křivky jako spektra</button></div>
+        <label class="chk"><input type="checkbox" id="fitComps" checked> Zobrazit komponenty</label>
+        <label class="chk"><input type="checkbox" id="fitFill" checked> Vybarvit komponenty</label>
+        <label class="chk"><input type="checkbox" id="fitRes" checked> Graf reziduí</label>
+      </div>
+    </div>
+
+    <!-- ===== INTEGRACE ===== -->
+    <div class="tab-body" data-tab="integ" hidden>
+      <div class="box">
+        <p class="hint">Nástroj <b>Integrace</b> v liště: tažením v grafu vyberte oblast. Pravým tlačítkem do oblasti ji smažete.</p>
+        <label class="row">Baseline integrace
+          <select id="igBase"><option value="linear">spojnice krajních bodů</option><option value="zero">nula (y = 0)</option></select>
+        </label>
+        <div class="row2"><label>od <input type="number" id="igA" step="any"></label><label>do <input type="number" id="igB" step="any"></label></div>
+        <div class="btn-row"><button id="igAdd">Přidat oblast (aktivní)</button><button id="igAddSel" title="Přidá stejnou oblast všem vybraným spektrům">Přidat vybraným</button></div>
+        <label class="chk"><input type="checkbox" id="igLabels" checked> Zobrazit hodnoty v grafu</label>
+      </div>
+      <div class="box">
+        <div class="tbl-wrap"><table class="tbl" id="igTable"></table></div>
+        <div class="btn-row"><button id="igCopy">Kopírovat (pro Excel)</button><button id="igCsv">Export CSV</button><button id="igClear">Smazat vše</button></div>
+      </div>
+    </div>
+
+    <!-- ===== GRAF ===== -->
+    <div class="tab-body" data-tab="graph" hidden>
+      <details class="acc" open>
+        <summary>Popisky a písmo</summary>
+        <div class="acc-body">
+          <label class="row">Titulek <input type="text" id="gTitle" placeholder="(bez titulku)"></label>
+          <label class="row">Osa X <input type="text" id="gXLabel" placeholder="automaticky podle jednotek"></label>
+          <label class="row">Osa Y <input type="text" id="gYLabel" placeholder="automaticky podle jednotek"></label>
+          <label class="row">Jazyk auto-popisků <select id="gLang"><option value="cs">čeština</option><option value="en">angličtina</option></select></label>
+          <label class="chk"><input type="checkbox" id="gDecComma"> Desetinná čárka na osách</label>
+          <label class="row">Písmo
+            <select id="gFont">
+              <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+              <option value="'Times New Roman', Times, serif">Times New Roman</option>
+              <option value="Calibri, Carlito, sans-serif">Calibri</option>
+              <option value="'Segoe UI', Roboto, sans-serif">Segoe UI</option>
+              <option value="Cambria, Georgia, serif">Cambria</option>
+              <option value="Verdana, sans-serif">Verdana</option>
+            </select>
+          </label>
+          <div class="row2"><label>Velikost (pt) <input type="number" id="gFs" min="6" max="40" step="0.5"></label><label>Legenda (pt) <input type="number" id="gLegFs" min="5" max="30" step="0.5"></label></div>
+          <div class="row2"><label>Čáry (px) <input type="number" id="gLw" min="0.3" max="10" step="0.1"></label><label>Osy (px) <input type="number" id="gAw" min="0.3" max="6" step="0.1"></label></div>
+        </div>
+      </details>
+      <details class="acc" open>
+        <summary>Osy a rozsah</summary>
+        <div class="acc-body">
+          <label class="row">Osa X obráceně <select id="gRev"><option value="auto">automaticky (IR ano)</option><option value="on">ano</option><option value="off">ne</option></select></label>
+          <div class="row2"><label>X od <input type="number" id="gX0" step="any"></label><label>do <input type="number" id="gX1" step="any"></label></div>
+          <div class="row2"><label>Y od <input type="number" id="gY0" step="any"></label><label>do <input type="number" id="gY1" step="any"></label></div>
+          <div class="btn-row"><button id="gRangeApply">Nastavit rozsah</button><button id="gRangeGet">Načíst aktuální</button></div>
+          <div class="chk-grid">
+            <label class="chk"><input type="checkbox" id="gFrame"> Rámeček</label>
+            <label class="chk"><input type="checkbox" id="gGrid"> Mřížka</label>
+            <label class="chk"><input type="checkbox" id="gMinor"> Vedlejší dílky</label>
+            <label class="chk"><input type="checkbox" id="gInside"> Dílky dovnitř</label>
+            <label class="chk"><input type="checkbox" id="gMirror"> Dílky i nahoře/vpravo</label>
+            <label class="chk"><input type="checkbox" id="gYTicks"> Čísla na ose Y</label>
+            <label class="chk"><input type="checkbox" id="gCross"> Kurzorový kříž</label>
+            <label class="chk"><input type="checkbox" id="gSigma"> Pás chyby σ</label>
+            <label class="chk"><input type="checkbox" id="gHi"> Zvýraznit aktivní</label>
+            <label class="chk"><input type="checkbox" id="gAutoY"> Auto Y při zoomu kolečkem</label>
+          </div>
+        </div>
+      </details>
+      <details class="acc" open>
+        <summary>Více spekter</summary>
+        <div class="acc-body">
+          <label class="row">Zobrazení <select id="gMode"><option value="overlay">přes sebe</option><option value="stack">pod sebou (offset)</option></select></label>
+          <label class="row">Rozestup <input type="range" id="gGap" min="0" max="1.5" step="0.02"></label>
+          <label class="chk"><input type="checkbox" id="gStackRev"> Obrátit pořadí</label>
+          <label class="chk"><input type="checkbox" id="gNorm"> Normalizovat zobrazení (jen vzhled, data se nemění)</label>
+          <label class="row">Legenda <select id="gLegend"><option value="tr">vpravo nahoře</option><option value="tl">vlevo nahoře</option><option value="br">vpravo dole</option><option value="bl">vlevo dole</option><option value="off">skrýt</option></select></label>
+          <label class="chk"><input type="checkbox" id="gLegBox"> Rámeček legendy</label>
+        </div>
+      </details>
+      <details class="acc" open>
+        <summary>Export obrázku</summary>
+        <div class="acc-body">
+          <div class="row2"><label>Šířka (cm) <input type="number" id="eW" min="2" max="100" step="0.5"></label><label>Výška (cm) <input type="number" id="eH" min="2" max="100" step="0.5"></label></div>
+          <label class="row">Rozlišení PNG (DPI) <select id="eDpi"><option>150</option><option>300</option><option>600</option><option>1200</option></select></label>
+          <div class="btn-row"><button data-export="png" class="primary">PNG</button><button data-export="svg">SVG</button><button data-export="pdf">PDF</button><button data-export="clip">Do schránky</button></div>
+          <p class="hint">Písmo v pt odpovídá skutečné velikosti v dokumentu při zadané šířce v cm.</p>
+          <div class="btn-row"><button id="gSaveDef">Uložit jako výchozí vzhled</button><button id="gResetDef">Tovární nastavení</button></div>
+        </div>
+      </details>
+    </div>
+
+    <!-- ===== SÉRIE ===== -->
+    <div class="tab-body" data-tab="series" hidden>
+      <div class="box">
+        <label class="row">Úloha
+          <select id="srMode"><option value="calib">Kalibrace (Lambert–Beer)</option><option value="kin">Kinetika / časová řada</option><option value="trend">Trend podle pořadí</option></select>
+        </label>
+        <label class="row" title="Co se z každého spektra změří">Veličina
+          <select id="srKind"><option value="height">Výška píku nad spojnicí okrajů</option><option value="max">Maximum v rozsahu</option><option value="area">Plocha pásu (nad spojnicí)</option><option value="at">Hodnota v bodě x</option></select>
+        </label>
+        <div class="row2"><label id="srALab">od <input type="number" id="srA" step="any"></label><label id="srBLab">do <input type="number" id="srB" step="any"></label></div>
+        <div class="btn-row"><button id="srPeak" class="link" title="Najde nejsilnější pík aktivního spektra v aktuálním výřezu a nastaví rozsah ±1,5 FWHM">⌖ nejsilnější pík ve výřezu</button><button id="srPick" class="link">↔ vybrat tažením</button><button id="srZoom" class="link">← z výřezu</button></div>
+        <div class="sr-calib">
+          <div class="row2"><label>Jednotka c <input type="text" id="srUnit" value="mmol/L"></label><label title="Optická dráha kyvety pro výpočet ε">Dráha l (cm) <input type="number" id="srL" value="1" step="any"></label></div>
+          <label class="chk" title="Pro čistý Lambert–Beer (A = ε·l·c) bez úseku. Použijte, jen pokud je slepý vzorek správně odečten."><input type="checkbox" id="srOrigin"> Přímka přes počátek</label>
+        </div>
+        <div class="sr-kin" hidden>
+          <div class="row2"><label>Model <select id="srModel"><option value="first">1. řád (exponenciála)</option><option value="second">2. řád</option><option value="zero">0. řád (lineární)</option></select></label>
+          <label>Čas v <select id="srTUnit"><option value="s">s</option><option value="min" selected>min</option><option value="h">h</option></select></label></div>
+        </div>
+        <p class="hint">Série = spektra vybraná v seznamu (Ctrl+klik, Shift+klik, Ctrl+A). <span class="sr-calib">Spektra bez zadané koncentrace se berou jako neznámé vzorky a dopočítají se.</span></p>
+      </div>
+      <div class="box">
+        <div class="tbl-wrap"><table class="tbl sr-tbl" id="srTable"></table></div>
+        <div class="btn-row"><button id="srNames" title="Vezme číslo z názvu spektra, např. „std 0,5 mM“ → 0,5, „t=15 min“ → 15">Čísla z názvů</button><button id="srTime" class="sr-kin" hidden title="Čas od prvního měření podle data uloženého v souboru (OMNIC SPA)">Čas z doby měření</button><button id="srClearX" class="link">vymazat hodnoty</button></div>
+      </div>
+      <div class="box">
+        <canvas id="srChart" class="sr-chart"></canvas>
+        <div id="srStats"></div>
+        <div class="btn-row"><button id="srCopy">Kopírovat (pro Excel)</button><button id="srCsv">Export CSV</button><button id="srPng">Graf PNG</button></div>
+      </div>
+    </div>
+
+    <!-- ===== INFO ===== -->
+    <div class="tab-body" data-tab="info" hidden>
+      <div class="box"><div id="infoBox" class="info"></div></div>
+    </div>
+  </aside>
+</main>
+
+<input type="file" id="fileInput" multiple hidden>
+<div id="modal" class="modal" hidden><div class="modal-card"><button class="modal-x" id="modalX">✕</button><div id="modalBody"></div></div></div>
+<div id="toasts" class="toasts"></div>
+
+<script src="js/core.js"></script>
+<script src="js/io.js"></script>
+<script src="js/proc.js"></script>
+<script src="js/fit.js"></script>
+<script src="js/ir.js"></script>
+<script src="js/macro.js"></script>
+<script src="js/series.js"></script>
+<script src="js/plot.js"></script>
+<script src="js/ui/base.js"></script>
+<script src="js/ui/list.js"></script>
+<script src="js/ui/processing.js"></script>
+<script src="js/ui/peaks.js"></script>
+<script src="js/ui/fitpanel.js"></script>
+<script src="js/ui/graph.js"></script>
+<script src="js/ui/files.js"></script>
+<script src="js/ui/assistant.js"></script>
+<script src="js/ui/main.js"></script>
+<script src="js/ui/seriespanel.js"></script>
+<script src="js/ui/ctxmenu.js"></script>
+<script src="js/ui/commands.js"></script>
+<script src="js/ui/macros.js"></script>
+<script src="js/ui/recipe.js"></script>
+<script src="js/ui/selbar.js"></script>
+<script src="lib/openchemlib/openchemlib.js"></script>
+<script src="js/ui/molecules.js"></script>
+</body>
+</html>

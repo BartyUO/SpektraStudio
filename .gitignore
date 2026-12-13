@@ -1,0 +1,12 @@
+# Spektra – ignored files
+# test copies and working output
+_t*/
+Spektra/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# internal notes, kept locally only
+REVIZE.md
+NAVRH-UI.md
