@@ -192,10 +192,21 @@
   }
   const badge = (s) => (s.errors && s.errors.length ? '<span class="badge warn">chyba</span>' : s.ready ? `<span class="badge ready">${__('ready')}</span>` : `<span class="badge raw">${__('raw')}</span>`);
   ST.badge = badge;
+  const FORMATS = ['Thermo SPA/SPG', 'Bruker OPUS', 'Bruker NMR', 'Agilent GC-MS (.D)', 'JCAMP-DX', 'CSV / TXT', 'Shimadzu', 'PerkinElmer'];
   function emptyWork(work) {
-    work.innerHTML = `<div class="empty-work"><h2>${__('Start by loading spectra')}</h2><div>${__('Drop files here (Thermo SPA, JCAMP, CSV…) or open an instrument folder.')}</div>
-      <div class="btns"><button class="primary" data-cmd="openDir" title="${__('Spectra in the folder are shown; files are never modified, edits are saved alongside in the Spektra subfolder')}">${__('Open folder')}</button><button data-cmd="open">${__('Open files')}</button><button data-cmd="demo">${__('Sample data')}</button></div>
+    work.innerHTML = `<div class="empty-work"><h2>${__('Start by loading spectra')}</h2><div>${__('Drop files here or open the folder with the instrument data.')}</div>
+      <div class="start-formats">${FORMATS.map((f) => `<span>${f}</span>`).join('')}</div>
+      <div class="btns"><button class="primary" data-cmd="openDir" title="${__('Spectra in the folder are shown; files are never modified, edits are saved alongside in the Spektra subfolder')}">${__('Open folder')}</button><button data-cmd="open">${__('Open files')}</button><button data-cmd="demo">${__('Try sample data')}</button></div>
+      <div class="start-recent" id="startRecent" hidden></div>
       <p class="hint" style="margin-top:14px">${__('Original files in the folder are never overwritten. Edits, figures and processed spectra (CSV) are saved to the subfolder')} <b>Spektra</b> ${__('and restored the next time you open it.')}</p></div>`;
+    if (!ST.wsRecent) return;
+    ST.wsRecent().then((list) => {
+      const el = document.getElementById('startRecent'); if (!el || !list.length) return;
+      el.hidden = false;
+      el.innerHTML = `<h3>${__('Recent folders')}</h3>${list.map((d, i) => `<div class="row" style="gap:4px"><button class="ghost" data-rec="${i}" title="${__('Open the folder (the browser asks for permission)')}">📁 ${esc(d.name)}</button>${i === 0 ? `<button class="ghost sm" data-reccat title="${__('Open the folder and its catalog: all spectra in all subfolders, with tags')}">${__('Catalog…')}</button>` : ''}</div>`).join('')}`;
+      el.querySelectorAll('[data-rec]').forEach((b) => b.addEventListener('click', () => ST.resumeWorkspace(+b.dataset.rec)));
+      const c = el.querySelector('[data-reccat]'); if (c) c.addEventListener('click', async () => { await ST.resumeWorkspace(0); if (ST.wsOpen()) ST.catDialog(); });
+    });
   }
 
   // ======================= DETAIL (GRAF) =======================

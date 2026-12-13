@@ -23,7 +23,6 @@
   </nav>
   <div class="tools">
     <button class="ghost" data-cmd="palette" title="Search commands (Ctrl+K)" data-i18n-title="Search commands (Ctrl+K)">🔍 <span data-i18n="Search">Search</span></button>
-    <button class="ghost" data-cmd="demo" title="Load sample spectra" data-i18n-title="Load sample spectra" data-i18n="Demo">Demo</button>
     <select id="langSel" class="lang-sel" title="Language / Jazyk"></select>
   </div>
 </header>
@@ -32,6 +31,10 @@
   <aside class="left" id="left">
     <div class="pane-head"><span data-i18n="Spectra">Spectra</span><span class="sp"></span><button class="ghost icon sm" data-cmd="collapseLeft" title="Collapse panel" data-i18n-title="Collapse panel">‹</button></div>
     <div class="ws-bar" id="wsBar" hidden></div>
+    <div class="list-tools" id="listTools" hidden>
+      <input type="search" id="listQ" placeholder="Search…" data-i18n-placeholder="Search…">
+      <div class="row"><select id="listGroup"><option value="" data-i18n="no grouping">no grouping</option><option value="sample" data-i18n="by sample">by sample</option><option value="tech" data-i18n="by technique">by technique</option><option value="tag" data-i18n="by tag">by tag</option></select><select id="tagFilter" hidden></select></div>
+    </div>
     <div class="spec-list" id="specList"></div>
     <div class="left-foot" id="leftFoot"></div>
   </aside>
@@ -82,5 +85,6 @@
 <script src="js/studio/ms.js"></script>
 <script src="js/studio/catalog.js"></script>
 <script src="js/studio/nmrtool.js"></script>
+<script src="js/studio/gctool.js"></script>
 </body>
 </html>

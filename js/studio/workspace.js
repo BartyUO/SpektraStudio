@@ -21,6 +21,15 @@
   const kvPut = (k, v) => idb().then((db) => new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; })).catch(() => {});
   const kvGet = (k) => idb().then((db) => new Promise((res) => { const t = db.transaction('kv').objectStore('kv').get(k); t.onsuccess = () => res(t.result); t.onerror = () => res(null); })).catch(() => null);
   ST.wsLast = () => kvGet('lastDir');
+  ST.wsOpen = () => !!W.dir;
+  /** Recently opened folders (handles, newest first, max 6). */
+  ST.wsRecent = async () => { const r = await kvGet('recentDirs'); if (Array.isArray(r) && r.length) return r; const d = await kvGet('lastDir'); return d ? [d] : []; };
+  async function remember(dir) {
+    kvPut('lastDir', dir);
+    const old = await ST.wsRecent(), out = [dir];
+    for (const d of old) { let same = false; try { same = await d.isSameEntry(dir); } catch (e) { /* stale handle */ } if (!same && out.length < 6) out.push(d); }
+    kvPut('recentDirs', out);
+  }
 
   async function canWrite(dir, ask) {
     if (!dir.queryPermission) return true; // OPFS a starší API
@@ -138,7 +147,7 @@
     if (!S.activeId && S.spectra[0]) S.activeId = S.spectra[0].id;
     if (!S.selected.size) S.selected = new Set(S.spectra.map((s) => s.id));
     if (ST.catAttach) { try { await ST.catAttach(); } catch (e) { /* catalog is optional */ } }
-    kvPut('lastDir', dir);
+    await remember(dir);
     ST.emit('all');
     const msg = [`${__('Folder')} ${dir.name}: ${S.spectra.length} ${ST.tn(S.spectra.length, 'spectrum', 'spectra')}`];
     if (proj) msg.push(__('edits restored'));
@@ -160,8 +169,8 @@
     }
     return ST.openWorkspace(dir);
   };
-  ST.resumeWorkspace = async () => {
-    const dir = await ST.wsLast(); if (!dir) return;
+  ST.resumeWorkspace = async (i) => {
+    const dir = typeof i === 'number' ? (await ST.wsRecent())[i] : await ST.wsLast(); if (!dir) return;
     try { if (!(await canWrite(dir, true))) return ST.toast(__('Without write permission, edits will not be saved to the folder – allow access.'), 'err'); } catch (e) { return ST.toast(__('The folder is no longer available.'), 'err'); }
     return ST.openWorkspace(dir);
   };
@@ -227,7 +236,7 @@
     const el = $('wsBar'); if (!el) return;
     if (!W.dir) {
       el.innerHTML = ''; el.hidden = true;
-      ST.wsLast().then((d) => { if (d && !W.dir) { el.hidden = false; el.innerHTML = `<button class="ghost sm" id="wsResume" title="${__('Open the last used folder')}">${__('📁 Continue:')} ${esc(d.name)}</button>`; $('wsResume').addEventListener('click', ST.resumeWorkspace); } });
+      ST.wsLast().then((d) => { if (d && !W.dir) { el.hidden = false; el.innerHTML = `<button class="ghost sm" id="wsResume" title="${__('Open the last used folder')}">${__('📁 Continue:')} ${esc(d.name)}</button>`; $('wsResume').addEventListener('click', () => ST.resumeWorkspace()); } });
       return;
     }
     el.hidden = false;

@@ -51,7 +51,29 @@
   ST.isUV = (s) => (s.xUnit === 'nm' && !ST.isRaman(s) && s.x.length > 1 && Math.min(s.x[0], s.x[s.x.length - 1]) < 900 && Math.max(s.x[0], s.x[s.x.length - 1]) > 250) || /uv.?vis/i.test(ST.metaText(s));
   ST.isNMR = (s) => s.xUnit === 'ppm';
   /** Spectra shown in the left list (project tag filter; '\u0000' = untagged). */
-  ST.visibleSpectra = () => (!S.tagFilter ? S.spectra : S.spectra.filter((s) => (S.tagFilter === '\u0000' ? !(s.tags && s.tags.length) : (s.tags || []).includes(S.tagFilter))));
+  S.listQ = ''; S.listGroup = ''; S.listCollapsed = new Set();
+  const listText = (s) => [s.name, s.sample && s.sample.name, ST.techLabel ? ST.techLabel(s) : '', (s.tags || []).join(' '), s.source].join(' ').toLowerCase();
+  /** Spectra shown in the left list: project tag filter ('\u0000' = untagged) and the search box. */
+  ST.visibleSpectra = () => {
+    const q = (S.listQ || '').trim().toLowerCase();
+    return S.spectra.filter((s) => (!S.tagFilter || (S.tagFilter === '\u0000' ? !(s.tags && s.tags.length) : (s.tags || []).includes(S.tagFilter)))
+      && (!q || q.split(/\s+/).every((w) => listText(s).includes(w))));
+  };
+  /** Groups of the left list by sample / technique / tag ([{key:null}] when not grouped). */
+  ST.listGroups = () => {
+    const vis = ST.visibleSpectra(); const by = S.listGroup;
+    if (!by) return vis.length ? [{ key: null, label: '', items: vis }] : [];
+    const m = new Map();
+    const put = (k, label, s) => { if (!m.has(k)) m.set(k, { key: k, label, items: [] }); m.get(k).items.push(s); };
+    for (const s of vis) {
+      if (by === 'sample') { const n = (s.sample && s.sample.name) || s.name; put(n, n, s); }
+      else if (by === 'tech') { const t = ST.techLabel(s); put(t, t, s); }
+      else if (by === 'tag') { if (s.tags && s.tags.length) s.tags.forEach((t) => put(t, t, s)); else put('\u0000', ST.t('untagged'), s); }
+    }
+    return [...m.values()].sort((a, b) => (a.key === '\u0000') - (b.key === '\u0000') || a.label.localeCompare(b.label, undefined, { numeric: true }));
+  };
+  /** Display order of the list (open groups only, each spectrum once) – for Shift+click ranges. */
+  ST.listOrder = () => { const seen = new Set(), out = []; for (const g of ST.listGroups()) { if (g.key != null && S.listCollapsed.has(g.key)) continue; for (const s of g.items) if (!seen.has(s.id)) { seen.add(s.id); out.push(s); } } return out; };
   /** Decimals for band positions / smallest matching tolerance by x unit. */
   ST.xDec = (u) => (u === 'ppm' || u === 'min' ? 2 : u === 'nm' || u === 'eV' ? 1 : 0);
   ST.minTol = (u) => (u === 'ppm' ? 0.003 : u === 'min' ? 0.005 : u === 'eV' ? 0.005 : 2);

@@ -10,7 +10,7 @@
   // ---------- výběr ----------
   ST.select = (id, add, range) => {
     if (range && S.activeId) {
-      const ids = ST.visibleSpectra().map((s) => s.id); const a = ids.indexOf(S.activeId), b = ids.indexOf(id);
+      const ids = ST.listOrder().map((s) => s.id); const a = ids.indexOf(S.activeId), b = ids.indexOf(id);
       ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((k) => S.selected.add(k));
     } else if (add) { if (S.selected.has(id) && S.selected.size > 1) S.selected.delete(id); else S.selected.add(id); }
     else S.selected = new Set([id]);
@@ -27,14 +27,22 @@
   const mod = () => ST.modules[S.module];
   function renderList() {
     const el = $('specList');
+    $('listTools').hidden = S.spectra.length < 2;
     if (!S.spectra.length) { el.innerHTML = ST.restoring ? `<div class="empty-left">${__('Restoring your last work…')}</div>` : `<div class="empty-left">${__('No spectra yet.')}<br>${__('Drag files into the window.')}</div>`; $('leftFoot').innerHTML = ''; return; }
-    // project tag filter (shown when any tags exist)
+    $('listTools').hidden = S.spectra.length < 2;
+    // tag filter options (the search box is not re-rendered, so typing keeps focus)
     const tags = ST.allTags ? ST.allTags().filter(([, n]) => n > 0) : [];
     if (S.tagFilter && !tags.some(([t]) => t === S.tagFilter) && S.tagFilter !== '\u0000') S.tagFilter = '';
-    const shown = ST.visibleSpectra();
-    el.innerHTML = (tags.length ? `<div class="tag-filter"><select id="tagFilter"><option value="">${__('all tags')} (${S.spectra.length})</option><option value="\u0000" ${S.tagFilter === '\u0000' ? 'selected' : ''}>${__('untagged')}</option>${tags.map(([t, n]) => `<option value="${esc(t)}" ${S.tagFilter === t ? 'selected' : ''}>${esc(t)} (${n})</option>`).join('')}</select></div>` : '') + shown.map((s) => `<div class="spec${S.selected.has(s.id) ? ' sel' : ''}${s.id === S.activeId ? ' act' : ''}" data-id="${s.id}" title="${esc(s.source || s.name)}">
-      <span class="sw" style="background:${s.color}"></span><span class="nm">${esc(s.name)}<small>${esc(ST.techLabel(s))}${((n) => (n ? ` · ${n} ${ST.tn(n, 'step', 'steps')}` : ''))(s.steps.filter((q) => !q.off).length)}${s.sample && (s.sample.smiles || s.sample.molfile) ? ' · ⌬' : ''}${s.srcChanged ? ` · <b style="color:var(--warn)" title="${__('The file changed on disk')}">${__('⚠ changed')}</b>` : s.srcMissing ? ` · <span style="color:var(--bad)" title="${__('The file is no longer in the folder')}">${__('file missing')}</span>` : ''}${s.tags && s.tags.length ? `<span class="tags">${ST.tagChips(s.tags)}</span>` : ''}</small></span>${ST.badge(s)}</div>`).join('');
-    if ($('tagFilter')) $('tagFilter').addEventListener('change', (e) => { S.tagFilter = e.target.value; const vis = new Set(ST.visibleSpectra().map((s) => s.id)); S.selected = new Set([...S.selected].filter((id) => vis.has(id))); ST.emit('select'); });
+    const tf = $('tagFilter');
+    tf.hidden = !tags.length;
+    tf.innerHTML = `<option value="">${__('all tags')}</option><option value="\u0000">${__('untagged')}</option>${tags.map(([t, n]) => `<option value="${esc(t)}">${esc(t)} (${n})</option>`).join('')}`;
+    tf.value = S.tagFilter || '';
+    const row = (s) => `<div class="spec${S.selected.has(s.id) ? ' sel' : ''}${s.id === S.activeId ? ' act' : ''}" data-id="${s.id}" title="${esc(s.source || s.name)}">
+      <span class="sw" style="background:${s.color}"></span><span class="nm">${esc(s.name)}<small>${esc(ST.techLabel(s))}${((n) => (n ? ` · ${n} ${ST.tn(n, 'step', 'steps')}` : ''))(s.steps.filter((q) => !q.off).length)}${s.sample && (s.sample.smiles || s.sample.molfile) ? ' · ⌬' : ''}${s.srcChanged ? ` · <b style="color:var(--warn)" title="${__('The file changed on disk')}">${__('⚠ changed')}</b>` : s.srcMissing ? ` · <span style="color:var(--bad)" title="${__('The file is no longer in the folder')}">${__('file missing')}</span>` : ''}${s.tags && s.tags.length ? `<span class="tags">${ST.tagChips(s.tags)}</span>` : ''}</small></span>${ST.badge(s)}</div>`;
+    const groups = ST.listGroups();
+    if (!groups.length) el.innerHTML = `<div class="empty-left">${__('Nothing matches the search.')}</div>`;
+    else if (groups.length === 1 && groups[0].key == null) el.innerHTML = groups[0].items.map(row).join('');
+    else el.innerHTML = groups.map((g) => { const closed = S.listCollapsed.has(g.key); return `<div class="grp-h${closed ? ' closed' : ''}" data-grp="${esc(g.key)}"><span class="tw">${closed ? '▸' : '▾'}</span><span class="gn">${esc(g.label)}</span><small>${g.items.length}</small><button class="ghost sm" data-gsel="${esc(g.key)}" title="${__('Select the whole group')}">${__('select')}</button></div>${closed ? '' : g.items.map(row).join('')}`; }).join('');
     const sel = ST.selected().length;
     $('leftFoot').innerHTML = `<div class="row"><span class="hint">${sel} ${__('of')} ${S.spectra.length} ${__('selected')}</span><span class="sp"></span><button class="ghost sm" data-cmd="selAll" title="${__('Select all (Ctrl+A)')}">${__('all')}</button><button class="ghost sm" data-cmd="tags" title="${__('Project tags of the selected spectra')}">🏷</button><button class="ghost sm" data-cmd="remove" title="${__('Remove selected from the list')}">${__('remove')}</button></div>`;
     const n = S.spectra.filter((s) => s.ready).length;
@@ -94,6 +102,16 @@
     const b = e.target.closest('[data-cmd]'); if (b && CMD[b.dataset.cmd]) { e.preventDefault(); CMD[b.dataset.cmd](); return; }
     const mb = e.target.closest('#modules [data-mod]'); if (mb) { S.module = mb.dataset.mod; ST.emit('all'); return; }
     const sp = e.target.closest('#specList .spec'); if (sp) ST.select(sp.dataset.id, e.ctrlKey || e.metaKey, e.shiftKey);
+  });
+  // list tools: search, grouping, tag filter
+  $('listQ').addEventListener('input', (e) => { S.listQ = e.target.value; renderList(); });
+  $('listGroup').addEventListener('change', (e) => { S.listGroup = e.target.value; S.listCollapsed = new Set(); renderList(); });
+  $('tagFilter').addEventListener('change', (e) => { S.tagFilter = e.target.value; const vis = new Set(ST.visibleSpectra().map((s) => s.id)); S.selected = new Set([...S.selected].filter((id) => vis.has(id))); ST.emit('select'); });
+  $('specList').addEventListener('click', (e) => {
+    const gs = e.target.closest('[data-gsel]');
+    if (gs) { const g = ST.listGroups().find((q) => String(q.key) === gs.dataset.gsel); if (g) { S.selected = new Set(g.items.map((s) => s.id)); S.activeId = g.items[0].id; ST.emit('select'); } return; }
+    const h = e.target.closest('.grp-h'); if (!h) return;
+    const k = h.dataset.grp; if (S.listCollapsed.has(k)) S.listCollapsed.delete(k); else S.listCollapsed.add(k); renderList();
   });
   $('specList').addEventListener('dblclick', (e) => { const sp = e.target.closest('.spec'); if (!sp) return; S.activeId = sp.dataset.id; S.module = 'prep'; S.view = 'detail'; S.selStep = -1; ST.emit('all'); });
   $('fileInput').addEventListener('change', (e) => { ST.loadFiles(e.target.files); e.target.value = ''; });

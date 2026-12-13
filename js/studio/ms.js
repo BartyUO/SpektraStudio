@@ -69,6 +69,7 @@
   }
 
   /** Dialog: peaks of the chromatogram → mass spectrum of the selected one. */
+  ST.msLib = { mainPeaks, spectrumAt, svgOf };
   ST.msDialog = async (s, t0) => {
     let r;
     try { r = await ST.msOf(s); } catch (e) { return ST.toast(ST.errT(e.message), 'err'); }

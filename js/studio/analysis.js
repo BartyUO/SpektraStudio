@@ -17,6 +17,20 @@
   ST.analysis = A;
   let main = null, lower = null, rows = [], hoverInfo = null;
   const specsOf = () => { const sel = ST.selected(); return sel.length ? sel : S.spectra; };
+  /** Kind of data under analysis (active spectrum, else the first selected): tools are offered accordingly. */
+  const kindOf = () => { const a = ST.active(); const s = a && specsOf().includes(a) ? a : specsOf()[0]; return !s ? 'spec' : ST.isGCMS && ST.isGCMS(s) ? 'gcms' : ST.isNMR(s) ? 'nmr' : 'spec'; };
+  const TOOLS = () => ({
+    spec: [['compare', __('Comparison')], ['subtract', __('Subtraction')], ['deconv', __('Band decomposition')], ['measure', __('Measurement & series')]],
+    nmr: [['nmr', __('Signals & integrals')], ['compare', __('Comparison')], ['measure', __('Measurement & series')]],
+    gcms: [['gcms', __('Chromatogram & MS')], ['compare', __('Comparison')]],
+  });
+  /** Keep the tool valid for the data kind; switching kind opens its main tool. */
+  function fitTool() {
+    const k = kindOf(), list = TOOLS()[k], before = A.tool;
+    if (A.kind !== k) { A.kind = k; if (k !== 'spec' || !list.some(([t]) => t === A.tool)) A.tool = list[0][0]; }
+    else if (!list.some(([t]) => t === A.tool)) A.tool = list[0][0];
+    if (A.tool !== before) A.toolChanged = true;
+  }
   const xUnitOf = (list) => (list[0] ? list[0].xUnit : 'cm-1');
   const ux = (u) => (SS.units.x[u] || {}).short || '';
   const sync = (from) => (v) => { const o = from === 'main' ? lower : main; if (o && o.setView) o.setView(v); };
@@ -442,7 +456,7 @@
   // ======================= MODUL =======================
   function redrawMain(reset) {
     if (!main) return;
-    if (A.tool === 'compare') drawCompare(reset); else if (A.tool === 'subtract') drawSubtract(reset); else if (A.tool === 'measure') ST.measureTool.draw(mctx(), reset); else if (A.tool === 'nmr') ST.nmrTool.draw(mctx(), reset); else drawDeconv(reset);
+    if (A.tool === 'compare') drawCompare(reset); else if (A.tool === 'subtract') drawSubtract(reset); else if (A.tool === 'measure') ST.measureTool.draw(mctx(), reset); else if (A.tool === 'nmr') ST.nmrTool.draw(mctx(), reset); else if (A.tool === 'gcms') ST.gcTool.draw(mctx(), reset); else drawDeconv(reset);
   }
   const mctx = () => ({ main, lower, specsOf, refresh });
   function refresh(reset) {
@@ -453,13 +467,15 @@
   function setupWork(el) {
     if (main) { main.destroy(); main = null; } if (lower) { lower.destroy(); lower = null; }
     if (!S.spectra.length) { el.innerHTML = `<div class="empty-work"><h2>${__('Analysis')}</h2><div>${__('Load and prepare spectra in the Preparation module first.')}</div><div class="btns"><button data-cmd="demo">${__('Sample data')}</button></div></div>`; return; }
-    const tbl = A.tool === 'compare';
+    fitTool(); A.toolChanged = false;
+    const tbl = A.tool === 'compare' || A.tool === 'gcms'; // lower panel is HTML (table / mass spectrum), not a chart
     el.innerHTML = `<div class="an-wrap"><div class="an-main"><div id="anChart"></div><div class="chart-legend" id="anLegend"></div></div><div class="an-lower${tbl ? ' tbl' : ''}" id="anLower">${tbl ? '' : '<div class="lower-head" id="anLowerHead"></div><div id="anLowerChart"></div>'}</div></div>`;
     main = new ST.Chart($('anChart'), {
       onHover: (h) => { if (A.tool === 'compare') readout(h); else $('cursorRead').textContent = h ? `x = ${fmt(h.x, 1)}  y = ${M.fmt(h.y, 4)}` : ''; A.hoverX = h ? h.x : null; },
       onClick: (p) => {
         if (A.tool === 'compare') flashRow(p.x);
         if (A.tool === 'nmr') ST.nmrTool.click(p, mctx());
+        if (A.tool === 'gcms') ST.gcTool.click(p, mctx());
         if (A.tool === 'deconv' && A.dec.range && p.x > A.dec.range[0] && p.x < A.dec.range[1]) { A.dec.positions.push(Math.round(p.x * 10) / 10); A.dec.positions.sort((a, b) => a - b); A.dec.result = null; refresh(); }
       },
       onView: sync('main'),
@@ -468,14 +484,15 @@
     if (!tbl) lower = new ST.Chart($('anLowerChart'), { onView: sync('lower'), onHover: (h) => { $('cursorRead').textContent = h ? `x = ${fmt(h.x, 1)}  y = ${M.fmt(h.y, 4)}` : ''; } });
     if (A.tool === 'deconv') { const s = decSpec(); if (s && A.dec.range && !A.dec.positions.length) findPositions(s); }
     redrawMain(true);
-    if (tbl) renderTable();
+    if (A.tool === 'compare') renderTable();
   }
 
   ST.modules = ST.modules || {};
   ST.modules.analysis = {
     workbar(el) {
+      fitTool();
       const n = specsOf().length;
-      el.innerHTML = `<span class="title">${__('Analysis')}</span><div class="seg">${[['compare', __('Comparison')], ['subtract', __('Subtraction')], ['deconv', __('Band decomposition')], ['measure', __('Measurement & series')], ['nmr', 'NMR']].map(([k, l]) => `<button data-tool="${k}" class="${A.tool === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      el.innerHTML = `<span class="title">${__('Analysis')}</span><div class="seg">${TOOLS()[A.kind].map(([k, l]) => `<button data-tool="${k}" class="${A.tool === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${A.tool === 'compare' ? `<div class="seg"><button data-st="0" class="${A.stack ? '' : 'on'}">${__('Overlay')}</button><button data-st="1" class="${A.stack ? 'on' : ''}">${__('Stacked')}</button></div><label class="hint"><input type="checkbox" id="pkT" ${A.showPeaks ? 'checked' : ''}> ${__('peak markers')}</label>` : ''}
         <span class="sp"></span><span class="hint">${n} ${ST.tn(n, 'spectrum', 'spectra')} ${__('· selection on the left (Ctrl+click)')}</span>`;
       el.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { A.tool = b.dataset.tool; ST.emit('all'); }));
@@ -487,10 +504,12 @@
     /** Změna dat nebo výběru: překreslit bez ztráty přiblížení. */
     update(what) {
       if (!main) return setupWork($('work'));
+      fitTool();
+      if (A.toolChanged) { ST.modules.analysis.workbar($('workbar')); return setupWork($('work')); }
       if (what === 'select' && A.tool === 'deconv') { A.dec.id = S.activeId; A.dec.result = null; if (A.dec.range) findPositions(decSpec()); }
       redrawMain(false); if (A.tool === 'compare') renderTable();
     },
-    right(el) { if (A.tool === 'compare') rightCompare(el); else if (A.tool === 'subtract') rightSubtract(el); else if (A.tool === 'measure') ST.measureTool.right(el, mctx()); else if (A.tool === 'nmr') ST.nmrTool.right(el, mctx()); else rightDeconv(el); },
+    right(el) { if (A.tool === 'compare') rightCompare(el); else if (A.tool === 'subtract') rightSubtract(el); else if (A.tool === 'measure') ST.measureTool.right(el, mctx()); else if (A.tool === 'nmr') ST.nmrTool.right(el, mctx()); else if (A.tool === 'gcms') ST.gcTool.right(el, mctx()); else rightDeconv(el); },
     redraw() { redrawMain(false); },
     key(e, down) {
       if (!down) return false;
