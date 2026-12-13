@@ -144,7 +144,6 @@ window.SS = window.SS || {};
   'changes only in table': 'v tabulce jen změny',
   'Choose a region with overlapping bands – by dragging in the chart or a preset. Typically amide I in proteins.': 'Zvolte oblast s překrytými pásy – tažením v grafu nebo předvolbou. Typicky amid I u proteinů.',
   'Choose what to do with the result.': 'Zvolte, co s výsledkem.',
-  'Classic interface (all original functions)': 'Klasické rozhraní (všechny původní funkce)',
   'clear': 'zrušit',
   'Clear assignment': 'Zrušit přiřazení',
   'clear selection': 'zrušit výběr',
@@ -714,8 +713,6 @@ window.SS = window.SS || {};
   'Search': 'Hledat',
   'Load sample spectra': 'Načíst ukázková spektra',
   'Demo': 'Ukázka',
-  'Original interface': 'Původní rozhraní',
-  'Classic': 'Klasické',
   'Collapse panel': 'Sklopit panel',
   'Ready.': 'Připraveno.',
   'Drop spectrum files (SPA, JCAMP, CSV…)': 'Pusťte soubory spekter (SPA, JCAMP, CSV…)',
@@ -832,6 +829,10 @@ window.SS = window.SS || {};
   'NMR from the NMR tool (signals, H counts – check them there), IR from the detected bands (s/m/w by relative intensity), GC-MS from the strongest chromatogram peak. Edit before copying if needed.': 'NMR z nástroje NMR (signály, počty H – zkontrolujte je tam), IR z nalezených pásů (s/m/w podle relativní intenzity), GC-MS z nejsilnějšího píku chromatogramu. Před kopírováním lze text upravit.',
   'Text for the experimental part: NMR, IR, MS of all spectra of this sample': 'Text do experimentální části: NMR, IR, MS ze všech spekter tohoto vzorku',
   'Characterization text…': 'Text charakterizace…',
+  'Finding peaks…': 'Hledám píky…',
+  'Finding peaks in large spectra… the table appears in a moment.': 'Hledám píky ve velkých spektrech… tabulka se za chvíli objeví.',
+  'Restoring your last work…': 'Obnovuji poslední práci…',
+  'Autosaved work was not restored because spectra were already loaded.': 'Automaticky uložená práce se neobnovila, protože už byla načtená spektra.',
 };
 (window.SS.studioI18n.csPlural = window.SS.studioI18n.csPlural || {});
 Object.assign(window.SS.studioI18n.csPlural, {

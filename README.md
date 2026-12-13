@@ -33,7 +33,7 @@ python -m http.server 8765
 
 then open <http://localhost:8765/studio.html>.
 
-`index.html` is the older single-page interface (Czech), kept for compatibility.
+`index.html` is the older interface (Czech, not developed further).
 
 ## Develop
 

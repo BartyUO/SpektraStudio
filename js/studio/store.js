@@ -246,6 +246,8 @@
     try { t = await idbGet(AUTOK); } catch (e) { /* nic */ }
     if (!t) try { t = localStorage.getItem(AUTOK); } catch (e) { /* nic */ }
     if (!t) return false;
+    // the user already loaded something while the autosave was being read: keep it, do not overwrite
+    if (S.spectra.length) { ST.toast(__('Autosaved work was not restored because spectra were already loaded.'), '', 6000); return false; }
     try { ST.openProject(typeof t === 'string' ? JSON.parse(t) : t); ST.clearUndo(); S.dirty = false; return true; } catch (e) { return false; }
   };
 

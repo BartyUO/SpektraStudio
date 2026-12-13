@@ -22,13 +22,36 @@
   const sync = (from) => (v) => { const o = from === 'main' ? lower : main; if (o && o.setView) o.setView(v); };
 
   // ---------- píky s mezipamětí (podle revize spektra a nastavení) ----------
+  // Large spectra (NMR: 32–65 k points, ~150 ms each) are processed in the background one per tick, so the window
+  // stays responsive; the chart and table are redrawn when the queue is done (status shows progress).
   const pkCache = new Map();
-  function peaksOf(s) {
-    const key = `${s.id}|${s.rev || 0}|${s.x.length}|${A.level}|${A.shoulders}`;
-    let r = pkCache.get(s.id);
-    if (!r || r.key !== key) { let pk = []; try { pk = B.peaks(s.x, s.y, { level: A.level, shoulders: A.shoulders, xUnit: s.xUnit }); } catch (e) { pk = []; } r = { key, pk }; pkCache.set(s.id, r); }
-    return r.pk;
+  const BIG = 20000;
+  const pkKey = (s) => `${s.id}|${s.rev || 0}|${s.x.length}|${A.level}|${A.shoulders}`;
+  const calcPeaks = (s) => { try { return B.peaks(s.x, s.y, { level: A.level, shoulders: A.shoulders, xUnit: s.xUnit }); } catch (e) { return []; } };
+  const pkQueue = new Map(); let pkTimer = null, pkTotal = 0;
+  function pkWork() {
+    pkTimer = null;
+    const t0 = performance.now();
+    while (pkQueue.size && performance.now() - t0 < 40) {
+      const [id, s] = pkQueue.entries().next().value; pkQueue.delete(id);
+      if (ST.get(id) !== s) continue;
+      pkCache.set(id, { key: pkKey(s), pk: calcPeaks(s) });
+    }
+    if (pkQueue.size) { ST.status(`${__('Finding peaks…')} ${pkTotal - pkQueue.size}/${pkTotal}`); pkTimer = setTimeout(pkWork, 0); return; }
+    pkTotal = 0; ST.status(''); matchCache = null;
+    if (S.module === 'analysis') refresh(false);
   }
+  /** Peaks of a spectrum (cached). Big spectra not yet computed return [] and are queued (see peaksPending). */
+  function peaksOf(s) {
+    const key = pkKey(s);
+    const r = pkCache.get(s.id);
+    if (r && r.key === key) return r.pk;
+    if (s.x.length < BIG) { const pk = calcPeaks(s); pkCache.set(s.id, { key, pk }); return pk; }
+    if (!pkQueue.has(s.id)) { pkQueue.set(s.id, s); pkTotal++; if (!pkTimer) pkTimer = setTimeout(pkWork, 0); }
+    return [];
+  }
+  const peaksPending = (list) => list.some((s) => { const r = pkCache.get(s.id); return !(r && r.key === pkKey(s)); });
+  let matchCache = null;
   const tolOf = (list) => (A.tol != null ? A.tol : B.defaultTol(xUnitOf(list)));
 
   // ---------- pásy k diskusi ----------
@@ -64,7 +87,12 @@
   // ---------- tabulka pásů ----------
   function computeRows() {
     const list = specsOf();
-    rows = list.length ? B.match(list.map((s) => ({ x: s.x, y: s.y, peaks: peaksOf(s) })), tolOf(list)) : [];
+    list.forEach(peaksOf);
+    if (peaksPending(list)) { rows = []; rows.pending = true; return; }
+    // matching is cached until a spectrum, the selection or a setting changes
+    const mk = list.map(pkKey).join(',') + '|' + tolOf(list);
+    if (!matchCache || matchCache.key !== mk) matchCache = { key: mk, rows: list.length ? B.match(list.map((s) => ({ x: s.x, y: s.y, peaks: peaksOf(s) })), tolOf(list)) : [] };
+    rows = matchCache.rows.slice();
     if (A.sort === 'change') rows.sort((p, q) => q.score - p.score || q.maxRel - p.maxRel); else rows.sort((p, q) => q.x - p.x);
     if (A.onlyChanges) rows = rows.filter((r) => r.kind !== 'same');
   }
@@ -79,6 +107,7 @@
   function renderTable() {
     const el = $('anLower'); if (!el) return;
     const list = specsOf(); computeRows();
+    if (rows.pending) { el.innerHTML = `<div class="placeholder" style="padding:16px"><span class="hint">${__('Finding peaks in large spectra… the table appears in a moment.')}</span></div>`; return; }
     if (!rows.length) { el.innerHTML = `<div class="placeholder" style="padding:16px"><span class="hint">${__('No bands – lower the peak threshold on the right.')}</span></div>`; return; }
     const tol = Math.max(ST.minTol(xUnitOf(list)), tolOf(list) / 2);
     const dec = ST.xDec(xUnitOf(list));
@@ -454,6 +483,7 @@
       const pk = $('pkT'); if (pk) pk.addEventListener('change', (e) => { A.showPeaks = e.target.checked; redrawMain(false); });
     },
     work: setupWork,
+    leave() { if (main) { main.destroy(); main = null; } if (lower) { lower.destroy(); lower = null; } ST.anChart = null; },
     /** Změna dat nebo výběru: překreslit bez ztráty přiblížení. */
     update(what) {
       if (!main) return setupWork($('work'));

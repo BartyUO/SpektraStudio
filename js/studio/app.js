@@ -27,7 +27,7 @@
   const mod = () => ST.modules[S.module];
   function renderList() {
     const el = $('specList');
-    if (!S.spectra.length) { el.innerHTML = `<div class="empty-left">${__('No spectra yet.')}<br>${__('Drag files into the window.')}</div>`; $('leftFoot').innerHTML = ''; return; }
+    if (!S.spectra.length) { el.innerHTML = ST.restoring ? `<div class="empty-left">${__('Restoring your last work…')}</div>` : `<div class="empty-left">${__('No spectra yet.')}<br>${__('Drag files into the window.')}</div>`; $('leftFoot').innerHTML = ''; return; }
     // project tag filter (shown when any tags exist)
     const tags = ST.allTags ? ST.allTags().filter(([, n]) => n > 0) : [];
     if (S.tagFilter && !tags.some(([t]) => t === S.tagFilter) && S.tagFilter !== '\u0000') S.tagFilter = '';
@@ -40,7 +40,11 @@
     const n = S.spectra.filter((s) => s.ready).length;
     $('modPrepCount').textContent = S.spectra.length ? `${n}/${S.spectra.length}` : '';
   }
+  let lastModule = null;
   function renderAll() {
+    // leaving a module: let it release its charts (they keep large spectra in memory)
+    if (lastModule && lastModule !== S.module && ST.modules[lastModule] && ST.modules[lastModule].leave) ST.modules[lastModule].leave();
+    lastModule = S.module;
     document.querySelectorAll('#modules button').forEach((b) => b.classList.toggle('on', b.dataset.mod === S.module));
     renderList();
     const m = mod();
@@ -203,7 +207,6 @@
       ['Data', __('Export data CSV / JCAMP'), prep(() => ST.prepAction('dataExport'))],
       [__('File'), __('Open files'), CMD.open], [__('File'), __('Open instrument folder'), CMD.openDir],
       [__('File'), __('Save project'), CMD.save], [__('File'), __('Sample data'), CMD.demo],
-      [__('File'), __('Classic interface (all original functions)'), () => { location.href = 'index.html'; }],
       [__('Help'), __('Keyboard shortcuts'), () => ST.shortcuts()],
       [__('Edit'), __('Undo'), CMD.undo], [__('Edit'), __('Redo'), CMD.redo], [__('Edit'), __('Select all spectra'), CMD.selAll], [__('File'), __('Project catalog – tag and sort files of the whole folder tree'), CMD.catalog], [__('Edit'), __('Tag selected spectra'), CMD.tags], [__('Analysis'), __('Characterization text of the selected spectra (NMR, IR, MS)'), CMD.charText], [__('Analysis'), __('NMR: integrals, multiplets, referencing'), () => { S.module = 'analysis'; ST.analysis.tool = 'nmr'; ST.emit('all'); }],
     ];
@@ -236,6 +239,9 @@
 
   // ---------- start ----------
   renderAll();
-  ST.autoload().then((ok) => { if (ok) ST.status(__('Restored your last work (autosaved).')); });
+  // large sets take a moment to restore: say so, and keep the empty-list hint away meanwhile
+  ST.restoring = true; ST.status(__('Restoring your last work…'));
+  { const el = $('specList'); if (el && !S.spectra.length) el.innerHTML = `<div class="empty-left">${__('Restoring your last work…')}</div>`; }
+  ST.autoload().then((ok) => { ST.restoring = false; ST.status(ok ? __('Restored your last work (autosaved).') : ''); if (!ok) ST.emit('all'); });
   window.spektraStudio = ST;
 })();
