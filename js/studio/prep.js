@@ -485,39 +485,26 @@
     }
   }
 
-  // ---------- karta vzorku (když není vybraný krok) ----------
+  // ---------- short sample card (no step selected); the full page is the Sample module ----------
   function renderSample(el, s) {
     const smp = s.sample || (s.sample = { name: s.name });
     const xr = `${fmt(s.original.x[0], 0)}–${fmt(s.original.x[s.original.x.length - 1], 0)} ${ST.unitX(s).short}`;
     const warn = s.srcChanged ? `<div class="note warn">${__('File')} ${esc(s.srcFile.name)} ${__('changed on disk.')} <button id="smpReload">${__('Reload')}</button></div>` : s.srcMissing ? `<div class="note warn">${__('File')} ${esc(s.srcFile.name)} ${__('is no longer in the folder – the spectrum stays from saved data.')}</div>` : '';
-    el.innerHTML = warn + `<h3>${__('Sample')}</h3>
+    const peers = ST.samplePeers(s);
+    const d = smp.smiles || smp.molfile ? ST.molDepict && ST.molDepict(smp, 240, 130, { avbl: 24 }) : null;
+    el.innerHTML = warn + `<h3>${__('Spectrum')}</h3>
       <div class="field"><label>${__('Name')}</label><input type="text" id="smpName" value="${esc(s.name)}" style="width:100%"></div>
-      <div class="field"><label>SMILES <span class="hint">${__('polymer: repeating unit with *')}</span></label><input type="text" id="smpSmi" value="${esc(smp.smiles || '')}" placeholder="${__('e.g. *CC(*)c1ccccc1')}" style="width:100%"></div>
-      <div class="mol-box" id="smpMol"><span class="hint">${__('the structure appears after entering SMILES')}</span></div>
-      <div class="row" style="margin-top:6px"><button id="smpDraw">${smp.smiles || smp.molfile ? __('Edit structure…') : __('Draw structure…')}</button>${ST.isGCMS && ST.isGCMS(s) ? `<button id="smpMS">${__('Mass spectrum…')}</button>` : ''}<button id="smpChar" title="${__('Text for the experimental part: NMR, IR, MS of all spectra of this sample')}">${__('Characterization text…')}</button></div>
-      <div class="chips" id="smpGroups" style="margin-top:6px"></div>
-      <div class="field" style="margin-top:8px"><label>${__('Project tags')}</label><div class="row" style="flex-wrap:wrap;gap:4px">${(s.tags || []).map((t) => `<span class="tag" style="--tc:${ST.tagColor(t)}">${esc(t)} <button class="ghost icon sm" data-untag="${esc(t)}" title="${__('Remove tag')}">×</button></span>`).join('')}<button class="ghost sm" id="smpTag">🏷 ${__('Tag…')}</button></div></div>
-      <div class="kv" style="margin-top:8px"><span>${__('File')}</span><span>${esc(s.source || '–')}</span><span>${__('Range')}</span><span>${esc(xr)}</span><span>${__('Points')}</span><span>${s.original.x.length}</span><span>${__('Technique')}</span><span>${esc(ST.techLabel(s))}</span></div>
-      <p class="hint">${__('The structure is remembered by sample name – next time it fills in automatically.')}</p>`;
-    const drawMol = () => {
-      const box = $('smpMol'); const t = $('smpSmi').value.trim();
-      if (!t) { box.innerHTML = `<span class="hint">${__('the structure appears after entering SMILES')}</span>`; return; }
-      const tmp = t === (smp.smiles || '') && smp.molfile ? smp : { smiles: t };
-      const d = ST.molDepict ? ST.molDepict(tmp, 280, 170, { avbl: 30 }) : null;
-      if (!d) { box.innerHTML = `<span class="hint" style="color:var(--bad)">${__('Cannot read SMILES')}</span>`; $('smpGroups').innerHTML = ''; return; }
-      box.innerHTML = d.svg;
-      $('smpGroups').innerHTML = ST.molGroups(tmp).map((g) => `<span class="chip" style="padding-right:8px">${esc(g.name)}</span>`).join('');
-    };
-    drawMol();
-    $('smpSmi').addEventListener('input', drawMol);
-    $('smpDraw').addEventListener('click', () => ST.editStructure(s));
+      <div class="kv"><span>${__('Sample')}</span><span><b>${esc(ST.sampleKey(s))}</b>${peers.length > 1 ? ` · ${peers.length} ${ST.tn(peers.length, 'spectrum', 'spectra')}` : ''}</span><span>${__('File')}</span><span>${esc(s.source || '–')}</span><span>${__('Range')}</span><span>${esc(xr)}</span><span>${__('Points')}</span><span>${s.original.x.length}</span><span>${__('Technique')}</span><span>${esc(ST.techLabel(s))}</span></div>
+      ${d ? `<div class="mol-box" id="smpMol" style="cursor:pointer" title="${__('Open the sample page')}">${d.svg}</div>` : ''}
+      ${(s.tags || []).length ? `<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px">${ST.tagChips(s.tags)}</div>` : ''}
+      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:4px"><button class="primary" id="smpOpen" title="${__('Structure, all spectra of the sample, tags, notes and characterization text')}">${__('Sample page →')}</button>${d ? '' : `<button id="smpDraw">${__('Draw structure…')}</button>`}${ST.isGCMS && ST.isGCMS(s) ? `<button id="smpMS">${__('Mass spectrum…')}</button>` : ''}</div>`;
+    const open = () => { S.module = 'sample'; ST.emit('all'); };
+    $('smpOpen').addEventListener('click', open);
+    if ($('smpMol')) $('smpMol').addEventListener('click', open);
+    if ($('smpDraw')) $('smpDraw').addEventListener('click', () => ST.editStructure(s));
     if ($('smpMS')) $('smpMS').addEventListener('click', () => ST.msDialog(s));
-    $('smpChar').addEventListener('click', () => { const nm = (s.sample && s.sample.name) || s.name; const same = S.spectra.filter((q) => ((q.sample && q.sample.name) || q.name) === nm); ST.charDialog(same.length > 1 ? same : ST.selected().includes(s) ? ST.selected() : [s]); });
-    $('smpTag').addEventListener('click', (e) => { const keep = S.selected; S.selected = new Set([s.id]); ST.tagMenu(e.currentTarget); S.selected = keep; });
-    el.querySelectorAll('[data-untag]').forEach((b) => b.addEventListener('click', () => ST.removeTag([s], b.dataset.untag)));
     if ($('smpReload')) $('smpReload').addEventListener('click', () => ST.reloadFromDisk(s));
-    $('smpSmi').addEventListener('change', (e) => { ST.pushUndo(__('Sample SMILES')); smp.smiles = e.target.value.trim(); delete smp.molfile; if (smp.smiles) ST.library.put(smp.name || s.name, { smiles: smp.smiles }); ST.status(__('Sample structure saved.')); ST.autosave(); });
-    $('smpName').addEventListener('change', (e) => { ST.pushUndo(__('Renaming')); s.name = e.target.value.trim() || s.name; smp.name = s.name; ST.emit('data'); });
+    $('smpName').addEventListener('change', (e) => { ST.pushUndo(__('Renaming')); const old = ST.sampleKey(s); s.name = e.target.value.trim() || s.name; if (smp.name === old && peers.length === 1) smp.name = s.name; ST.emit('data'); });
   }
 
   // ======================= MODUL =======================

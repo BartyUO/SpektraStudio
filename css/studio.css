@@ -276,3 +276,25 @@ table.gcp tbody tr { cursor: pointer; }
 table.gcp tr.sel td { background: #e8f0fd; }
 .ms-lower { padding: 4px 10px; overflow: auto; height: 100%; }
 .ms-lower .lower-head { position: static; margin: 2px 0 6px; font-size: 11px; color: #6b7383; }
+/* Sample module */
+#modules .mod-sample { margin-left: 14px; border-left: 1px solid #e3e6eb; padding-left: 14px; }
+.smp-page { padding: 14px 18px; overflow: auto; height: 100%; box-sizing: border-box; }
+.smp-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.smp-name { font-size: 20px; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 2px 6px; min-width: 260px; }
+.smp-name:hover, .smp-name:focus { border-color: #d5dae2; background: #fff; }
+.smp-grid { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 14px; align-items: start; }
+.smp-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.smp-card { background: #fff; border: 1px solid #e3e6eb; border-radius: 8px; padding: 10px 12px; }
+.smp-card h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #8a93a3; margin: 0 0 8px; }
+.smp-card textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.smp-mol { min-height: 120px; display: flex; align-items: center; justify-content: center; }
+.smp-specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.smp-spec { border: 1px solid #e3e6eb; border-radius: 6px; padding: 6px; cursor: pointer; }
+.smp-spec:hover { border-color: #9db8ea; }
+.smp-spec canvas { width: 100%; height: 80px; display: block; }
+.smp-spec .nm { font-weight: 600; font-size: 12px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smp-spec .nm i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.smp-list .smp-li { padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.smp-list .smp-li:hover { background: #f2f5f9; }
+.smp-list .smp-li.on { background: #e8f0fd; }
+.smp-list small { display: block; color: #8a93a3; }

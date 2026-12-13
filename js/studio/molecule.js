@@ -198,11 +198,13 @@
     $('meSmi').addEventListener('keydown', (e) => { if (e.key === 'Enter') load($('meSmi').value); });
     $('mePaste').addEventListener('click', async () => { try { load(await navigator.clipboard.readText()); } catch (e) { ST.toast(__('Cannot read the clipboard – paste the text into the SMILES field.'), 'err'); } });
     $('meFile').addEventListener('click', () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.mol,.sdf,.sd,.smi,.txt'; inp.addEventListener('change', async () => { const t = await inp.files[0].text(); load(/\$\$\$\$/.test(t) ? t.split('$$$$')[0] : t); }); inp.click(); });
-    if ($('meDel')) $('meDel').addEventListener('click', () => { ST.pushUndo(__('Remove structure')); delete smp.smiles; delete smp.molfile; ST.closeDialog(); ST.emit('data'); });
+    if ($('meDel')) $('meDel').addEventListener('click', () => { ST.pushUndo(__('Remove structure')); (ST.samplePeers ? ST.samplePeers(s) : [s]).concat([s]).forEach((q) => { if (q.sample) { delete q.sample.smiles; delete q.sample.molfile; } }); ST.closeDialog(); ST.emit('data'); });
     $('meOk').addEventListener('click', () => {
       const mol = editor.getMolecule(); if (!mol.getAllAtoms()) return ST.toast(__('The structure is empty.'), 'err');
       ST.pushUndo(__('Sample structure'));
       smp.molfile = mol.toMolfile(); try { smp.smiles = toSmi(mol); } catch (e) { /* ponechat */ }
+      // the structure belongs to the sample: all spectra of the same sample get it
+      (ST.samplePeers ? ST.samplePeers(s) : []).forEach((q) => { if (q === s) return; q.sample = q.sample || { name: smp.name }; q.sample.molfile = smp.molfile; if (smp.smiles) q.sample.smiles = smp.smiles; else delete q.sample.smiles; });
       ST.library.put(smp.name || s.name, { smiles: smp.smiles, molfile: smp.molfile });
       // stejný vzorek u dalších spekter (např. IR a Raman)
       const key = ST.library.key(smp.name || s.name);

@@ -187,7 +187,7 @@
   // ---------- characterization of a sample: all selected spectra ----------
   /** Text for any spectrum: NMR (signals / peaks), IR (bands), GC-MS (strongest peak's spectrum). */
   ST.charTextOf = async (s) => {
-    if (ST.isNMR(s)) return ST.nmrText(s);
+    if (ST.isNMR(s)) return is1H(s) && !evaluate(s).some((g) => !g.solvent) ? null : ST.nmrText(s); // 1H without signals → no text yet
     if (s.xUnit === 'cm-1' && SS.bands) {
       let pk = []; try { pk = SS.bands.peaks(s.x, s.y, { xUnit: s.xUnit }); } catch (e) { pk = []; }
       pk = pk.filter((p) => p.rel >= 0.05).slice(0, 40);
