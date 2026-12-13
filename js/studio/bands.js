@@ -57,6 +57,8 @@
       groups.splice(j, 1);
     }
     const n = list.length;
+    const sigmas = list.map(() => null); // noise of each spectrum, computed once (was per band × spectrum)
+    const sigmaOf = (si) => (sigmas[si] != null ? sigmas[si] : (sigmas[si] = P.noiseSigma(list[si].y) || 0));
     const rows = groups.map((gr) => {
       const cells = list.map((s, si) => {
         const p = gr.by[si];
@@ -65,7 +67,7 @@
         // slabý signál v toleranci?
         const q = P.peakNear(s.x, s.y, gr.x, tol, false);
         const inf = P.peakInfo(s.x, s.y, q.x, false);
-        const sig = P.noiseSigma(s.y) || 0;
+        const sig = sigmaOf(si);
         if (inf.prom > 4 * sig && Math.abs(q.x - gr.x) < tol) return { x: q.x, rel: null, weak: true };
         return null;
       });
