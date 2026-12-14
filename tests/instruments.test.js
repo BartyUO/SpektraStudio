@@ -1,5 +1,5 @@
 // Instrument readers on synthetic data written to a temporary folder (no real measurements in the repository):
-// Bruker NMR (1r int32 little endian, float64 big endian, FID only → error, 2D → error) and Agilent GC-MS DATA.MS + RESULTS.CSV.
+// Bruker NMR (1r int32 little endian, float64 big endian, raw FID only → processed here, 2D → error) and Agilent GC-MS DATA.MS + RESULTS.CSV.
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm');
 const JS = path.join(__dirname, '..', 'js');
 const ctx = { console, Math, Float64Array, Float32Array, Int32Array, Uint8Array, Uint16Array, Uint32Array, DataView, ArrayBuffer, TextDecoder, Error, Map, Set, Promise, JSON, Number, String, Array, Object, RegExp, isFinite, parseFloat, parseInt };
@@ -21,8 +21,14 @@ const put = (p, data) => { fs.mkdirSync(path.dirname(p), { recursive: true }); f
 // ---------- Bruker ----------
 function brukerExp(dir, o) {
   const SI = o.si, SF = 400.13, SW = 20 * SF, OFFSET = 16;
-  put(path.join(dir, 'acqus'), `##TITLE= test\n##$NUC1= <1H>\n##$SFO1= 400.132\n##$BF1= 400.13\n##$SOLVENT= <CDCl3>\n##$PULPROG= <zg30>\n##$NS= 16\n##$TE= 298\n##END=\n`);
-  if (o.fidOnly) { put(path.join(dir, 'fid'), Buffer.alloc(64)); return; }
+  const TD = 8192, SWppm = 20;
+  put(path.join(dir, 'acqus'), `##TITLE= test\n##$NUC1= <1H>\n##$SFO1= 400.132\n##$BF1= 400.13\n##$SOLVENT= <CDCl3>\n##$PULPROG= <zg30>\n##$NS= 16\n##$TE= 298\n##$TD= ${TD}\n##$SW= ${SWppm}\n##$DTYPA= 0\n##$BYTORDA= 0\n##END=\n`);
+  if (o.fidOnly) {
+    // raw FID of one line at 3.00 ppm (spectrum centre = (SFO1 − BF1)/BF1 = 5 ppm), T2* decay, phase 40°
+    const SWH = SWppm * 400.132, f = (3.0 - (400.132 - 400.13) / 400.13 * 1e6) * 400.13, b = Buffer.alloc(TD * 4);
+    for (let k = 0; k < TD / 2; k++) { const t = k / SWH, a = 1e6 * Math.exp(-t * 3), ph = 2 * Math.PI * f * t + 0.7; b.writeInt32LE(Math.round(a * Math.cos(ph)), 8 * k); b.writeInt32LE(Math.round(a * Math.sin(ph)), 8 * k + 4); }
+    put(path.join(dir, 'fid'), b); return;
+  }
   const pd = path.join(dir, 'pdata', '1');
   put(path.join(pd, 'procs'), `##$SI= ${SI}\n##$SF= ${SF}\n##$SW_p= ${SW}\n##$OFFSET= ${OFFSET}\n##$BYTORDP= ${o.be ? 1 : 0}\n##$DTYPP= ${o.f64 ? 2 : 0}\n##$NC_proc= ${o.nc || 0}\n##$AXNUC= <1H>\n##END=\n`);
   put(path.join(pd, 'title'), o.title || '');
@@ -66,11 +72,13 @@ function dataMS(file, scans) {
     brukerExp(path.join(tmp, 'nmr', 'vz', '4'), { si: 256, twoD: true });
     const r = await B.readAny(fromFs(path.join(tmp, 'nmr', 'vz')));
     const s1 = r.spectra.find((s) => s.name.startsWith('chloroform')), s2 = r.spectra.find((s) => / 2 /.test(s.name) || /\b2\b/.test(s.name) && s !== s1);
-    ok(r.spectra.length === 2, `Bruker: 2 processed spectra read (${r.spectra.map((s) => s.name).join(' | ')})`);
+    const s3 = r.spectra.find((s) => s.source && /\/fid$/.test(s.source));
+    ok(s3 && Math.abs(apex(s3) - 3.0) < 0.01 && Math.max(...s3.y) > -Math.min(...s3.y) * 5, `Bruker raw FID: Fourier transform, axis and automatic phase (peak at ${s3 && apex(s3).toFixed(3)} ppm, positive)`);
+    ok(r.spectra.length === 3, `Bruker: 3 spectra read (${r.spectra.map((s) => s.name).join(' | ')})`);
     ok(s1 && s1.xUnit === 'ppm' && s1.x.length === 4096 && Math.abs(apex(s1) - 7.26) < 0.01, 'Bruker int32 LE + NC_proc: ppm axis, peak at 7.26');
     ok(s1 && s1.meta.Solvent === 'CDCl3' && s1.meta.Scans === 16, 'Bruker: metadata (solvent, scans)');
     ok(s2 && s2.x.length === 2048 && Math.abs(apex(s2) - 7.26) < 0.02, 'Bruker float64 BE');
-    ok(r.errors.length === 2 && r.errors.some((e) => /TopSpin|FID/i.test(e)) && r.errors.some((e) => /2D|2rr/i.test(e)), 'Bruker: FID only and 2D give clear errors');
+    ok(r.errors.length === 1 && /2D|2rr/i.test(r.errors[0]), 'Bruker: 2D gives a clear error');
 
     const scans = [];
     for (let i = 0; i < 300; i++) {

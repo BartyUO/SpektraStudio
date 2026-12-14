@@ -1,6 +1,7 @@
 /* Spektra – Bruker NMR (TopSpin / XWIN-NMR) reader.
    A Bruker dataset is a folder:  <name>/<expno>/acqus, fid (raw), pdata/<procno>/procs, 1r (processed real), title.
-   1D processed spectra (pdata/N/1r) are read; raw-only experiments (fid without 1r) and 2D (2rr) are reported.
+   1D processed spectra (pdata/N/1r) are read; a 1D experiment with only the raw fid is processed here (fromFid:
+   digital-filter removal, exponential window, zero filling, FFT, phase from procs or automatic); 2D (2rr) is reported.
    Works on an abstract folder: { name, file(name) → File|null, dir(name) → folder|null, list() → [{name, kind}] },
    with adapters for the File System Access API (dirHandle) and drag & drop entries (webkitGetAsEntry). */
 (function () {
@@ -71,6 +72,93 @@
     });
   }
 
+  /** In-place radix-2 complex FFT (length a power of two). */
+  function fft(re, im) {
+    const N = re.length;
+    for (let i = 1, j = 0; i < N; i++) {
+      let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= N; len <<= 1) {
+      const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a), h = len >> 1;
+      for (let i = 0; i < N; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < h; k++) {
+          const p = i + k, q = p + h;
+          const vr = re[q] * cr - im[q] * ci, vi = re[q] * ci + im[q] * cr;
+          re[q] = re[p] - vr; im[q] = im[p] - vi; re[p] += vr; im[p] += vi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+  }
+
+  /** Spectrum from the raw 1D FID (no 1r in pdata). o: {acqus, procs?, fid: ArrayBuffer, title, expno, dataset, where}.
+      Uses GRPDLY (digital filter delay), LB and phases PHC0/PHC1 from procs when present (same convention as TopSpin);
+      without stored phases a zero-order phase is found automatically (largest positive absorption). */
+  function fromFid(o) {
+    const A = params(o.acqus || ''), P = o.procs ? params(o.procs) : {};
+    const TD = +A.TD, SW = +A.SW, SFO1 = +A.SFO1, BF1 = +A.BF1 || SFO1;
+    if (!(TD > 0 && SW > 0 && SFO1 > 0)) throw new Error('Bruker: acqus has no TD / SW / SFO1.');
+    if (A.PARMODE && +A.PARMODE > 0) throw new Error('Bruker: 2D spectra (2rr) are not supported yet.');
+    const dbl = +A.DTYPA === 2, big = +A.BYTORDA === 1, bytes = dbl ? 8 : 4;
+    const dv = new DataView(o.fid);
+    const n = Math.min(Math.floor(TD / 2), Math.floor(o.fid.byteLength / (2 * bytes)));
+    if (n < 16) throw new Error('Bruker: the fid file is empty.');
+    const SWH = SW * SFO1;
+    const grp = +A.GRPDLY > 0 ? +A.GRPDLY : 0;
+    const LB = Number.isFinite(+P.LB) && +P.WDW === 1 ? +P.LB : (/^1H$/.test(A.NUC1) ? 0.3 : 1);
+    let N = 1; while (N < n) N <<= 1;
+    N = Math.min(Math.max(N, +P.SI || 0), 1 << 18);
+    const re = new Float64Array(N), im = new Float64Array(N);
+    const m = Math.min(n, N);
+    for (let k = 0; k < m; k++) {
+      const w = Math.exp(-Math.PI * LB * k / SWH);
+      re[k] = (dbl ? dv.getFloat64(16 * k, !big) : dv.getInt32(8 * k, !big)) * w;
+      im[k] = (dbl ? dv.getFloat64(16 * k + 8, !big) : dv.getInt32(8 * k + 4, !big)) * w;
+    }
+    re[0] *= 0.5; im[0] *= 0.5; // first point: avoids a baseline offset
+    fft(re, im);
+    // reorder: index i from the left edge (highest ppm) to the right; remove the digital filter delay (linear phase)
+    const R = new Float64Array(N), I = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const src = (N - 1 - i + N / 2) % N, f = (N - 1 - i) - N / 2;
+      const ph = -2 * Math.PI * grp * f / N, c = Math.cos(ph), s = Math.sin(ph);
+      R[i] = re[src] * c - im[src] * s; I[i] = re[src] * s + im[src] * c;
+    }
+    const hasPh = Number.isFinite(+P.PHC0) && Number.isFinite(+P.PHC1) && (+P.PHC0 !== 0 || +P.PHC1 !== 0);
+    let phc0 = hasPh ? +P.PHC0 : 0; const phc1 = hasPh ? +P.PHC1 : 0;
+    const real = (p0) => { const y = new Float64Array(N); for (let i = 0; i < N; i++) { const ph = (p0 + phc1 * i / N) * Math.PI / 180; y[i] = R[i] * Math.cos(ph) - I[i] * Math.sin(ph); } return y; };
+    if (!hasPh) {
+      // automatic zero-order phase: the angle that puts the strongest signal into positive absorption
+      let k = 0; for (let i = 1; i < N; i++) if (R[i] * R[i] + I[i] * I[i] > R[k] * R[k] + I[k] * I[k]) k = i;
+      phc0 = -Math.atan2(I[k], R[k]) * 180 / Math.PI;
+    }
+    const yy = real(phc0);
+    const SF = +P.SF || BF1;
+    const offPpm = Number.isFinite(+P.OFFSET) && P.SF ? +P.OFFSET : (SFO1 - SF) / SF * 1e6 + SWH / SF / 2;
+    const dppm = SWH / SF / N;
+    const x = new Float64Array(N), y = new Float64Array(N);
+    for (let i = 0; i < N; i++) { x[N - 1 - i] = offPpm - i * dppm; y[N - 1 - i] = yy[i]; }
+    const nuc = A.NUC1 || '';
+    const title = (o.title || '').split(/\r?\n/).map((t) => t.trim()).filter(Boolean)[0] || '';
+    const meta = { Nucleus: nuc, 'Frequency (MHz)': +(+BF1).toFixed(2) };
+    if (A.SOLVENT) meta.Solvent = A.SOLVENT;
+    if (A.PULPROG) meta['Pulse program'] = A.PULPROG;
+    if (A.NS) meta.Scans = A.NS;
+    if (A.TE) meta['Temperature (K)'] = A.TE;
+    if (title) meta.Title = title;
+    if (o.where) meta.Experiment = o.where;
+    meta.Processing = `FID → FT here: LB ${LB} Hz, ${N} points, phase ${hasPh ? 'from TopSpin (procs)' : 'automatic'}`;
+    const base = o.dataset ? `${o.dataset} ${o.expno || ''}`.trim() : (o.expno || 'NMR');
+    return SS.makeSpectrum({
+      name: title && title.length <= 60 ? `${title} (${o.expno || ''}${nuc ? ' · ' + nucPretty(nuc) : ''})` : `${base}${nuc ? ' · ' + nucPretty(nuc) : ''}`,
+      x, y, xUnit: 'ppm', yUnit: 'au', meta,
+      source: (o.where || base) + '/fid',
+      acqTime: A.DATE ? A.DATE * 1000 : null,
+    });
+  }
+
   // ---------- folder adapters ----------
   /** File System Access API directory handle → abstract folder. */
   function fromHandle(h) {
@@ -130,7 +218,17 @@
       return [s];
     }
     if (twoD) throw new Error('Bruker: 2D spectra (2rr) are not supported yet.');
-    if (await d.file('fid') || await d.file('ser')) throw new Error('Bruker: only the raw FID is here – process the spectrum in TopSpin (ft, phase, baseline) so that pdata/1/1r exists.');
+    if (await d.file('ser')) throw new Error('Bruker: 2D spectra (2rr) are not supported yet.');
+    const fidF = await d.file('fid');
+    if (fidF) {
+      // raw FID only: process it here (procs of the first procno gives LB, phases, SI)
+      let procs = '', titleT = '', pn = procnos[0] || '1';
+      const p = pdata && procnos.length ? await pdata.dir(pn) : null;
+      if (p) { const f = await p.file('procs'); if (f) procs = await f.text(); const t = await p.file('title'); if (t) titleT = await t.text(); }
+      const s = fromFid({ acqus, procs, fid: await fidF.arrayBuffer(), title: titleT, expno: d.name, dataset: opt.dataset, where: (opt.dataset ? opt.dataset + '/' : '') + d.name });
+      s.srcFile = { name: d.name + '/', size: fidF.size, mod: fidF.lastModified, idx: 0, bruker: true, fid: true };
+      return [s];
+    }
     throw new Error('Bruker: no processed spectrum (pdata/N/1r).');
   }
 
@@ -149,5 +247,5 @@
     return { spectra, errors };
   }
 
-  SS.bruker = { params, processed, fromHandle, fromEntry, isExperiment, isDataset, readExperiment, readAny, nucPretty };
+  SS.bruker = { params, processed, fromFid, fft, fromHandle, fromEntry, isExperiment, isDataset, readExperiment, readAny, nucPretty };
 })();

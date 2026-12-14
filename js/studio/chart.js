@@ -4,6 +4,13 @@
 (function () {
   'use strict';
   const SS = window.SS, M = SS.math, ST = SS.studio;
+  /** Points of y[a..b) to draw for one pixel bucket: first, min, max, last – in index order. */
+  function bucket(y, a, b, put) {
+    let lo = a, hi = a;
+    for (let i = a + 1; i < b; i++) { if (y[i] < y[lo]) lo = i; if (y[i] > y[hi]) hi = i; }
+    const pts = [a, lo, hi, b - 1].sort((p, q) => p - q);
+    for (let k = 0; k < 4; k++) if (k === 0 || pts[k] !== pts[k - 1]) put(pts[k]);
+  }
 
   class Chart {
     constructor(host, opt = {}) {
@@ -127,12 +134,16 @@
         const [i0, i1] = M.rangeIdx(s.x, Math.min(v.x0, v.x1) - step * 2, Math.max(v.x0, v.x1) + step * 2);
         const n = i1 - i0; const stride = Math.max(1, Math.floor(n / (pw * 2)));
         c.beginPath(); let pen = false, px = NaN;
-        for (let i = Math.max(0, i0 - 1); i < Math.min(s.x.length, i1 + 1); i += stride) {
-          const yv = s.y[i]; if (!Number.isFinite(yv)) { pen = false; continue; }
+        const put = (i) => {
+          const yv = s.y[i]; if (!Number.isFinite(yv)) { pen = false; return; }
           if (pen && s.x[i] - px > step * 4 * stride) pen = false;
           const X = sx(s.x[i]), Y = sy(yv); px = s.x[i];
           if (pen) c.lineTo(X, Y); else { c.moveTo(X, Y); pen = true; }
-        }
+        };
+        const ia = Math.max(0, i0 - 1), ib = Math.min(s.x.length, i1 + 1);
+        if (stride === 1) for (let i = ia; i < ib; i++) put(i);
+        // many points per pixel: min and max of each bucket (in order), so narrow peaks are never dropped
+        else for (let i = ia; i < ib; i += stride) bucket(s.y, i, Math.min(ib, i + stride), put);
         if (s.fill) {
           // výplň mezi křivkou a fillTo (pole na stejné mřížce) nebo nulou
           c.save(); c.beginPath(); const i0f = Math.max(0, i0 - 1), i1f = Math.min(s.x.length, i1 + 1);
@@ -252,12 +263,14 @@
     if (opt.zero) { c.strokeStyle = '#e3e6eb'; c.beginPath(); c.moveTo(0, sy(0)); c.lineTo(W, sy(0)); c.stroke(); }
     for (const s of series) {
       const step = Math.abs(M.typicalStep(s.x)) || 1; const stride = Math.max(1, Math.floor(s.x.length / (W * 1.5)));
-      c.beginPath(); let pen = false;
-      for (let i = 0; i < s.x.length; i += stride) {
-        if (!Number.isFinite(s.y[i])) { pen = false; continue; }
-        if (pen && i >= stride && s.x[i] - s.x[i - stride] > step * 4 * stride) pen = false;
-        const X = sx(s.x[i]), Y = sy(s.y[i]); if (pen) c.lineTo(X, Y); else { c.moveTo(X, Y); pen = true; }
-      }
+      c.beginPath(); let pen = false, px = NaN;
+      const put = (i) => {
+        if (!Number.isFinite(s.y[i])) { pen = false; return; }
+        if (pen && s.x[i] - px > step * 4 * stride) pen = false;
+        const X = sx(s.x[i]), Y = sy(s.y[i]); px = s.x[i]; if (pen) c.lineTo(X, Y); else { c.moveTo(X, Y); pen = true; }
+      };
+      if (stride === 1) for (let i = 0; i < s.x.length; i++) put(i);
+      else for (let i = 0; i < s.x.length; i += stride) bucket(s.y, i, Math.min(s.x.length, i + stride), put);
       c.strokeStyle = s.color || '#2f6fde'; c.lineWidth = s.width || 1; c.setLineDash(s.dash ? [3, 3] : []); c.stroke(); c.setLineDash([]);
     }
   };
