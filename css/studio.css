@@ -298,3 +298,13 @@ table.gcp tr.sel td { background: #e8f0fd; }
 .smp-list .smp-li:hover { background: #f2f5f9; }
 .smp-list .smp-li.on { background: #e8f0fd; }
 .smp-list small { display: block; color: #8a93a3; }
+/* spectral database */
+.db-filters { gap: 6px; margin: 10px 0 8px; flex-wrap: wrap; }
+.db-wrap { display: grid; grid-template-columns: 1fr 290px; gap: 12px; height: 58vh; }
+.db-list { overflow: auto; border: 1px solid #e3e6eb; border-radius: 6px; }
+.db-prev { overflow: auto; border-left: 1px solid #e3e6eb; padding-left: 12px; }
+.db-prev h3 { margin: 0 0 6px; font-size: 14px; }
+table.db td { vertical-align: middle; }
+table.db tbody tr { cursor: pointer; }
+table.db tr.cur td { background: #e8f0fd; }
+table.db svg { display: block; }

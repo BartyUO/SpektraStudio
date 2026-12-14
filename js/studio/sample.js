@@ -40,6 +40,7 @@
             <div class="chips" style="margin-top:6px">${d ? ST.molGroups(smp).map((g) => `<span class="chip" style="padding-right:8px">${esc(g.name)}</span>`).join('') : ''}</div>
             <div class="row" style="margin-top:6px"><button id="spDraw">${d ? __('Edit structure…') : __('Draw structure…')}</button></div></div>
           <div class="smp-card"><h3>${__('Project tags')}</h3><div class="row" style="flex-wrap:wrap;gap:4px">${tags.map((t) => `<span class="tag" style="--tc:${ST.tagColor(t)}">${esc(t)} <button class="ghost icon sm" data-untag="${esc(t)}" title="${__('Remove tag')}">×</button></span>`).join('')}<button class="ghost sm" id="spTag">🏷 ${__('Tag…')}</button></div></div>
+          <div class="smp-card"><h3>${__('Database')}</h3><div class="row" style="gap:6px;flex-wrap:wrap"><button id="spDb">📚 ${__('Save sample to database')}</button><span class="hint">${specs.filter((q) => q.dbId).length ? `${specs.filter((q) => q.dbId).length}/${specs.length} ${__('already in the database – saving again updates them')}` : __('all its spectra, structure, tags and notes')}</span></div></div>
           <div class="smp-card"><h3>${__('Notes')}</h3><textarea id="spNote" rows="5" placeholder="${__('Synthesis, yield, appearance, melting point…')}">${esc(smp.note || '')}</textarea></div>
         </div>
         <div class="smp-col wide">
@@ -58,6 +59,7 @@
     $('spDraw').addEventListener('click', () => ST.editStructure(specs.find((q) => q.sample === smp) || specs[0]));
     $('spName').addEventListener('change', (e) => { const n = e.target.value.trim(); if (!n || n === c.name) return; ST.pushUndo(__('Renaming')); setAll(specs, (sm, q) => { if (q.name === c.name) q.name = n; sm.name = n; }); ST.emit('data'); });
     $('spNote').addEventListener('change', (e) => { ST.pushUndo(__('Sample notes')); const v = e.target.value; setAll(specs, (sm) => { if (v) sm.note = v; else delete sm.note; }); ST.autosave(); });
+    $('spDb').addEventListener('click', async () => { await ST.dbAdd(specs); work(el); });
     $('spTag').addEventListener('click', (e) => { const keep = S.selected; S.selected = new Set(specs.map((q) => q.id)); ST.tagMenu(e.currentTarget); S.selected = keep; });
     el.querySelectorAll('[data-untag]').forEach((b) => b.addEventListener('click', () => ST.removeTag(specs, b.dataset.untag)));
     $('spCopy').addEventListener('click', () => ST.copyRich($('spText').innerHTML, $('spText').innerText));

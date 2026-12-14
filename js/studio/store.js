@@ -203,34 +203,40 @@
   /* Project data. The processed curve is not stored: it is rebuilt from the original + steps on opening.
      opt.lean: spectra read from a file of the working folder keep no data at all (reloaded from the file) – projects of large
      NMR / GC-MS folders stay small. opt.binary: arrays stay Float64Array (IndexedDB autosave, no JSON). */
+  /** One spectrum → plain data (original + steps, not the processed curve). opt.binary: Float64Array; opt.lean: no data
+      for spectra read from a working-folder file; opt.arr: custom array encoder (the spectral database uses base64). */
+  const specData = (s, opt = {}) => {
+    const arr = opt.arr || ((a) => (opt.binary ? Float64Array.from(a) : Array.from(a)));
+    const o = {
+      id: s.id, name: s.name, xUnit: s.xUnit, yUnit: s.yUnit, color: s.color, lineWidth: s.lineWidth, visible: s.visible, meta: s.meta,
+      steps: s.steps || [], peaks: s.peaks, source: s.source, acqTime: s.acqTime ?? null, seriesX: s.seriesX ?? null,
+      ready: !!s.ready, sample: s.sample || null, derived: s.derived || null, srcFile: s.srcFile || null,
+      tags: s.tags && s.tags.length ? s.tags : undefined, catPath: s.catPath || undefined, nmr: s.nmr || undefined, dbId: s.dbId || undefined,
+    };
+    if (opt.lean && s.srcFile && !s.derived) o.lean = true;
+    else if (s.original) o.original = { x: arr(s.original.x), y: arr(s.original.y), xUnit: s.original.xUnit, yUnit: s.original.yUnit };
+    else { o.x = arr(s.x); o.y = arr(s.y); }
+    return o;
+  };
+  /** Plain data → spectrum (rebuilt from the original and its steps). */
+  const specFromData = (o) => {
+    const s = IO.deserializeSpectrum(o.x ? o : Object.assign({}, o, { x: o.original.x, y: o.original.y }));
+    if (o.original) s.original = { x: Float64Array.from(o.original.x), y: Float64Array.from(o.original.y), xUnit: o.original.xUnit, yUnit: o.original.yUnit };
+    s.ready = !!o.ready; s.sample = o.sample || { name: s.name }; if (o.derived) s.derived = o.derived; if (o.srcFile) s.srcFile = o.srcFile; if (o.tags) s.tags = o.tags; if (o.catPath) s.catPath = o.catPath; if (o.nmr) s.nmr = o.nmr; if (o.dbId) s.dbId = o.dbId;
+    ST.rebuild(s, o.steps || []);
+    return s;
+  };
+  ST.specData = specData; ST.specFromData = specFromData;
   const projectData = (opt = {}) => ({
     format: 'spektra-studio', version: 2, saved: new Date().toISOString(),
-    spectra: S.spectra.map((s) => {
-      const arr = (a) => (opt.binary ? Float64Array.from(a) : Array.from(a));
-      const o = {
-        id: s.id, name: s.name, xUnit: s.xUnit, yUnit: s.yUnit, color: s.color, lineWidth: s.lineWidth, visible: s.visible, meta: s.meta,
-        steps: s.steps || [], peaks: s.peaks, source: s.source, acqTime: s.acqTime ?? null, seriesX: s.seriesX ?? null,
-        ready: !!s.ready, sample: s.sample || null, derived: s.derived || null, srcFile: s.srcFile || null,
-        tags: s.tags && s.tags.length ? s.tags : undefined, catPath: s.catPath || undefined, nmr: s.nmr || undefined,
-      };
-      if (opt.lean && s.srcFile && !s.derived) o.lean = true;
-      else if (s.original) o.original = { x: arr(s.original.x), y: arr(s.original.y), xUnit: s.original.xUnit, yUnit: s.original.yUnit };
-      else { o.x = arr(s.x); o.y = arr(s.y); }
-      return o;
-    }),
+    spectra: S.spectra.map((s) => specData(s, opt)),
     activeId: S.activeId, discuss: S.discuss, figures: S.figures, figId: S.figId,
     ui: { module: S.module, view: S.view, tool: ST.analysis ? ST.analysis.tool : null },
   });
   ST.projectData = projectData;
   ST.openProject = (p) => {
     // version 1 stored x/y of the processed curve too; version 2 only the original (+ lean entries hydrated by the workspace)
-    const list = (p.spectra || []).filter((o) => o.original || o.x).map((o) => {
-      const s = IO.deserializeSpectrum(o.x ? o : Object.assign({}, o, { x: o.original.x, y: o.original.y }));
-      if (o.original) s.original = { x: Float64Array.from(o.original.x), y: Float64Array.from(o.original.y), xUnit: o.original.xUnit, yUnit: o.original.yUnit };
-      s.ready = !!o.ready; s.sample = o.sample || { name: s.name }; if (o.derived) s.derived = o.derived; if (o.srcFile) s.srcFile = o.srcFile; if (o.tags) s.tags = o.tags; if (o.catPath) s.catPath = o.catPath; if (o.nmr) s.nmr = o.nmr;
-      ST.rebuild(s, o.steps || []);
-      return s;
-    });
+    const list = (p.spectra || []).filter((o) => o.original || o.x).map(specFromData);
     // Zpět po otevření vrátí předchozí práci (snímek před vyprázdněním)
     ST.pushUndo(__('Opening project'));
     S.spectra = []; S.discuss = []; S.figures = [];

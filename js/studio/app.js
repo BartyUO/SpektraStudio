@@ -91,6 +91,8 @@
     undo: () => ST.undo(), redo: () => ST.redo(),
     demo: () => ST.demo(),
     palette: () => ST.palette(),
+    db: () => ST.dbDialog(),
+    dbAdd: () => ST.dbAdd(ST.selected()),
     collapseLeft: () => { document.querySelector('.shell').classList.toggle('left-col'); setTimeout(() => window.dispatchEvent(new Event('resize')), 0); },
     selAll: () => { S.selected = new Set(ST.visibleSpectra().map((s) => s.id)); ST.emit('select'); },
     tags: () => ST.tagMenu(document.querySelector('[data-cmd=tags]')),
@@ -224,7 +226,7 @@
       [__('Preparation'), __('Batch processing of a folder / set (one recipe for many spectra)'), () => ST.batchDialog()],
       ['Data', __('Export data CSV / JCAMP'), prep(() => ST.prepAction('dataExport'))],
       [__('File'), __('Open files'), CMD.open], [__('File'), __('Open instrument folder'), CMD.openDir],
-      [__('File'), __('Save project'), CMD.save], [__('File'), __('Sample data'), CMD.demo],
+      [__('File'), __('Save project'), CMD.save], [__('Database'), __('Spectral database – search and load'), CMD.db], [__('Database'), __('Save selected spectra to database'), CMD.dbAdd], [__('File'), __('Sample data'), CMD.demo],
       [__('Help'), __('Keyboard shortcuts'), () => ST.shortcuts()],
       [__('Edit'), __('Undo'), CMD.undo], [__('Edit'), __('Redo'), CMD.redo], [__('Edit'), __('Select all spectra'), CMD.selAll], [__('File'), __('Project catalog – tag and sort files of the whole folder tree'), CMD.catalog], [__('Edit'), __('Tag selected spectra'), CMD.tags], [__('Analysis'), __('Characterization text of the selected spectra (NMR, IR, MS)'), CMD.charText], [__('Analysis'), __('NMR: integrals, multiplets, referencing'), () => { S.module = 'analysis'; ST.analysis.tool = 'nmr'; ST.emit('all'); }],
     ];
