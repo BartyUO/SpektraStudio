@@ -11,7 +11,7 @@
   const S = ST.state, esc = ST.esc;
   const $ = (id) => document.getElementById(id);
   const OUT = 'Spektra', SUB = 'upravena', PROJ = 'projekt.spektra.json';
-  const SPEC_RE = ST.SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|0|1|2|3|4|5|6|7|8|9)$/i;
+  const SPEC_RE = ST.SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|afe[678]|vaf|0|1|2|3|4|5|6|7|8|9)$|\.result\.xml$/i;
   const safe = (t) => String(t || 'spektrum').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'spektrum';
 
   const W = ST.ws = { dir: null, name: '', stack: [], subdirs: [], files: [], savedAt: null, saving: false, err: null, written: new Map() };
@@ -52,6 +52,13 @@
         if (fd && await SS.bruker.isExperiment(fd)) files.push(brukerEntry(h, dir.name));
         // Agilent ChemStation <name>.D folder with DATA.MS = one GC-MS chromatogram
         else if (fd && SS.agilent && await SS.agilent.isDataFolder(fd)) files.push(agilentEntry(h));
+        // Bruker dataset (<name>/<expno>/acqus): its experiments are spectra right here, named "<name> <expno>"
+        else if (fd && await SS.bruker.isDataset(fd)) {
+          const exps = [];
+          for await (const e of h.values()) if (e.kind === 'directory' && /^\d+$/.test(e.name) && await SS.bruker.isExperiment(SS.bruker.fromHandle(e))) exps.push(e);
+          exps.sort((a, b) => a.name - b.name).forEach((e) => files.push(brukerEntry(e, h.name, h.name + '/' + e.name + '/')));
+          if (!exps.length) subdirs.push(h.name);
+        }
         else subdirs.push(h.name);
       }
       else if (SPEC_RE.test(h.name) && !/\.spektra\.json$/i.test(h.name)) files.push(h);
@@ -63,19 +70,23 @@
   async function readProject(dir) {
     try { const o = await dir.getDirectoryHandle(OUT); const fh = await o.getFileHandle(PROJ); return JSON.parse(await (await fh.getFile()).text()); } catch (e) { return null; }
   }
-  /** Bruker experiment as a file-like entry: name 'expno/', getFile() → the processed 1r (size/date for change detection). */
-  function brukerEntry(h, dataset) {
-    const d = SS.bruker.fromHandle(h);
+  /** Bruker experiment as a file-like entry: name 'expno/' (or 'dataset/expno/' one level deeper), getFile() → the
+      processed 1r, or the raw fid (size/date for change detection). */
+  function brukerEntry(h, dataset, name) {
+    const d = SS.bruker.fromHandle(h); name = name || h.name + '/';
     return {
-      name: h.name + '/', bruker: true, handle: h,
+      name, bruker: true, handle: h,
       async getFile() {
         const p = await d.dir('pdata'); const pn = p ? (await p.list()).filter((e) => e.kind === 'directory' && /^\d+$/.test(e.name)).map((e) => e.name).sort((a, b) => a - b) : [];
-        for (const n of pn) { const f = await (await p.dir(n)).file('1r'); if (f) return { name: h.name + '/', size: f.size, lastModified: f.lastModified }; }
-        return { name: h.name + '/', size: 0, lastModified: 0 };
+        for (const n of pn) { const f = await (await p.dir(n)).file('1r'); if (f) return { name, size: f.size, lastModified: f.lastModified }; }
+        const f = await d.file('fid');
+        return { name, size: f ? f.size : 0, lastModified: f ? f.lastModified : 0 };
       },
-      load: () => SS.bruker.readExperiment(d, { dataset }),
+      load: async () => { const r = await SS.bruker.readExperiment(d, { dataset }); r.forEach((s) => { s.srcFile.name = name; }); return r; },
     };
   }
+  /** Folder handle at a path relative to the working folder ('a/b/' or 'a'). */
+  ST.wsDirAt = async (path) => { let d = W.dir; for (const p of String(path).split('/').filter(Boolean)) d = await d.getDirectoryHandle(p); return d; };
   function agilentEntry(h) {
     const d = SS.bruker.fromHandle(h);
     return {
@@ -185,7 +196,8 @@
   ST.reloadFromDisk = async (s) => {
     if (!W.dir || !s.srcFile) return;
     try {
-      const r = await loadFile(s.srcFile.bruker ? brukerEntry(await W.dir.getDirectoryHandle(s.srcFile.name.replace(/\/$/, '')), W.name) : s.srcFile.folder === 'agilent' ? agilentEntry(await W.dir.getDirectoryHandle(s.srcFile.name.replace(/\/$/, ''))) : await W.dir.getFileHandle(s.srcFile.name)); const n = r[s.srcFile.idx || 0]; if (!n) throw new Error(__('spectrum missing in file'));
+      const nested = s.srcFile.name.replace(/\/$/, '').split('/');
+      const r = await loadFile(s.srcFile.bruker ? brukerEntry(await ST.wsDirAt(s.srcFile.name), nested.length > 1 ? nested[0] : W.name, s.srcFile.name) : s.srcFile.folder === 'agilent' ? agilentEntry(await ST.wsDirAt(s.srcFile.name)) : await W.dir.getFileHandle(s.srcFile.name)); const n = r[s.srcFile.idx || 0]; if (!n) throw new Error(__('spectrum missing in file'));
       ST.pushUndo(__('Reloaded from disk'));
       s.original = { x: n.x.slice(), y: n.y.slice(), xUnit: n.xUnit, yUnit: n.yUnit }; s.srcFile = n.srcFile; s.srcChanged = false; s.meta = n.meta; if (ST.msData && ST.msData.has(n.id)) { ST.msData.set(s.id, ST.msData.get(n.id)); ST.msData.delete(n.id); }
       ST.rebuild(s, s.steps); ST.emit('data'); ST.toast(__('Reloaded, steps applied to the new data.'), 'ok');

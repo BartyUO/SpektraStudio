@@ -15,7 +15,7 @@
     if (ST.msData.has(s.id)) return ST.msData.get(s.id);
     const W = ST.ws;
     if (W && W.dir && s.srcFile && s.srcFile.folder === 'agilent') {
-      const d = SS.bruker.fromHandle(await W.dir.getDirectoryHandle(s.srcFile.name.replace(/\/$/, '')));
+      const d = SS.bruker.fromHandle(await ST.wsDirAt(s.srcFile.name));
       const r = await SS.agilent.readFolder(d);
       ST.msData.set(s.id, r); return r;
     }

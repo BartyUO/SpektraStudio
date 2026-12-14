@@ -192,7 +192,7 @@
   }
   const badge = (s) => (s.errors && s.errors.length ? '<span class="badge warn">chyba</span>' : s.ready ? `<span class="badge ready">${__('ready')}</span>` : `<span class="badge raw">${__('raw')}</span>`);
   ST.badge = badge;
-  const FORMATS = ['Thermo SPA/SPG', 'Bruker OPUS', 'Bruker NMR', 'Agilent GC-MS (.D)', 'JCAMP-DX', 'CSV / TXT', 'Shimadzu', 'PerkinElmer'];
+  const FORMATS = ['Thermo SPA/SPG', 'Bruker OPUS', 'Bruker NMR', 'Agilent GC-MS (.D)', 'Shimadzu HPLC-PDA (.lcd)', 'SPECORD UV-Vis', 'Biotage flash', 'Wyatt ASTRA (GPC)', 'JCAMP-DX', 'CSV / TXT', 'PerkinElmer'];
   function emptyWork(work) {
     work.innerHTML = `<div class="empty-work"><h2>${__('Start by loading spectra')}</h2><div>${__('Drop files here or open the folder with the instrument data.')}</div>
       <div class="start-formats">${FORMATS.map((f) => `<span>${f}</span>`).join('')}</div>

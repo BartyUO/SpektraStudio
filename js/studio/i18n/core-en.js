@@ -39,6 +39,14 @@ window.SS = window.SS || {};
   'baseline se nepodařilo spočítat': 'the baseline could not be computed',
   'oblast leží mimo data spektra': 'the region lies outside the spectrum data',
   'JSON: nepodporovaná struktura (očekáváno {x:[],y:[]} nebo [[x,y],…]).': 'JSON: unsupported structure (expected {x:[],y:[]} or [[x,y],…]).',
+  'ASTRA 5 (.vaf) je databáze MS Access – otevřete soubor v ASTRA 6 nebo novější a uložte jako .afe.': 'ASTRA 5 (.vaf) is an MS Access database – open the file in ASTRA 6 or newer and save it as .afe.',
+  'ASTRA: neznámý obsah souboru (starší .vaf otevřete v ASTRA 6+ a uložte znovu).': 'ASTRA: unknown file content (open older .vaf files in ASTRA 6+ and save again).',
+  'ASTRA: v souboru nejsou naměřená data.': 'ASTRA: the file contains no measured data.',
+  'Biotage: v souboru nejsou UV záznamy.': 'Biotage: the file contains no UV traces.',
+  'SPECORD: data nenalezena.': 'SPECORD: data not found.',
+  'SPECORD: neplatný počet bodů.': 'SPECORD: invalid number of points.',
+  'Shimadzu .lcd: data PDA nelze přečíst.': 'Shimadzu .lcd: the PDA data cannot be read.',
+  'Shimadzu .lcd: soubor neobsahuje data z PDA detektoru (jiné detektory zatím nečteme).': 'Shimadzu .lcd: the file has no PDA detector data (other detectors are not read yet).',
 };
 /* Messages with numbers or names: [regex on Czech, English replacement]. */
 window.SS.studioI18n.coreErrEnRe = [
