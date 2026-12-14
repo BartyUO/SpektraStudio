@@ -174,8 +174,11 @@
       out.push(SS.makeSpectrum({ name: `${nm} – UV ${t[i].toFixed(2)} min`, x: wl, y: sy, xUnit: 'nm', yUnit: 'mAU', meta: { Technique: 'UV-Vis', Instrument: 'Shimadzu PDA', Format: 'Shimadzu (.lcd)', 'Retention time': `${t[i].toFixed(3)} min` }, source: base(name) }));
     }
     out.forEach((s) => { s.sample = { name: nm }; });
+    // the whole time × wavelength matrix stays in memory with the chromatogram (UV spectrum at any time, other wavelengths)
+    SS.pdaData.set(out[0].id, { t, wl, rows, scale: 1 / 1000 });
     return out;
   }
+  SS.pdaData = SS.pdaData || new Map();
 
   // ---------- SQLite (read-only, enough for table scans) ----------
   function sqlite(u8) {

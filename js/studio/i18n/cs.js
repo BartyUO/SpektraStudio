@@ -910,6 +910,22 @@ window.SS = window.SS || {};
   'Spectral database – archive and search across projects': 'Databáze spekter – archiv a hledání napříč projekty',
   'Records to remove from the database:': 'Záznamů k odebrání z databáze:',
   'The spectra in your set and the original files are not touched.': 'Spektra v sadě ani původní soubory se nemění.',
+  'Chromatogram & UV': 'Chromatogram a UV',
+  'Select an HPLC-PDA chromatogram (Shimadzu .lcd).': 'Vyberte chromatogram HPLC-PDA (Shimadzu .lcd).',
+  'Loading PDA data…': 'Načítám data PDA…',
+  'The PDA data are not in memory – open the folder with the .lcd file again.': 'Data PDA nejsou v paměti – otevřete znovu složku se souborem .lcd.',
+  'Click in the chromatogram to show the UV spectrum at that time.': 'Klikněte do chromatogramu a zobrazí se UV spektrum v daném čase.',
+  'UV spectrum': 'UV spektrum',
+  'minus spectrum at': 'mínus spektrum v',
+  'subtract background (spectrum at the start of the peak)': 'odečíst pozadí (spektrum na začátku píku)',
+  'Add UV spectrum to set': 'Přidat UV spektrum do sady',
+  'Copy λmax': 'Kopírovat λmax',
+  'Chromatogram at wavelength': 'Chromatogram při vlnové délce',
+  'Add': 'Přidat',
+  'Adds the chromatogram at this wavelength (averaged over the band) to the set.': 'Přidá do sady chromatogram při této vlnové délce (průměr přes zadané pásmo).',
+  'UV spectrum from chromatogram': 'UV spektrum z chromatogramu',
+  'Wavelengths': 'Vlnové délky',
+  'Detection': 'Detekce',
 };
 (window.SS.studioI18n.csPlural = window.SS.studioI18n.csPlural || {});
 Object.assign(window.SS.studioI18n.csPlural, {
