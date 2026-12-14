@@ -1,6 +1,7 @@
 /* Spektra Studio – jednoduchý a rychlý graf na plátně (překryv křivek, náhledy, oblasti, výběr úseku).
-   Ovládání: kolečko = zoom osy X kolem kurzoru, tažení = posun, dvojklik = celé spektrum,
-   v režimu výběru tažení = označit úsek. */
+   Ovládání: kolečko = zoom osy X kolem kurzoru; Shift/Ctrl + kolečko nebo kolečko nad osou Y = zoom osy Y;
+   tažení v grafu = posun osy X, tažení po ose Y = posun osy Y; dvojklik = celé spektrum (obě osy);
+   v režimu výběru tažení = označit úsek. Kurzor ukazuje hodnotu nejbližšího bodu křivky. */
 (function () {
   'use strict';
   const SS = window.SS, M = SS.math, ST = SS.studio;
@@ -27,7 +28,7 @@
       cv.addEventListener('pointermove', (e) => this.onMove(e));
       cv.addEventListener('pointerup', (e) => this.onUp(e));
       cv.addEventListener('pointerleave', () => { this.hover = null; this.render(); if (this.opt.onHover) this.opt.onHover(null); });
-      cv.addEventListener('dblclick', () => { this.view = null; this.render(); this.viewChanged(); });
+      cv.addEventListener('dblclick', () => { this.view = null; this.yView = null; this.render(); this.viewChanged(); });
     }
     destroy() { this.ro.disconnect(); this.host.innerHTML = ''; }
     viewChanged() { if (this.opt.onView) this.opt.onView(this.view ? { x0: this.view.x0, x1: this.view.x1 } : null); }
@@ -46,7 +47,7 @@
       if (d.xRange !== undefined) this.xFixed = d.xRange;
       if (d.xUnit) this.xUnit = d.xUnit;
       if (d.yLabel != null) this.yLabel = d.yLabel;
-      if (d.keepView === false) this.view = null;
+      if (d.keepView === false) { this.view = null; this.yView = null; }
       this.render();
     }
     reverse() { return !!(SS.units.x[this.xUnit] || {}).reverse; }
@@ -82,7 +83,7 @@
     }
     curView() {
       const [x0, x1] = this.view ? [this.view.x0, this.view.x1] : this.dataRange();
-      const [y0, y1] = this.yRange(x0, x1);
+      const [y0, y1] = this.yView ? [this.yView.y0, this.yView.y1] : this.yRange(x0, x1);
       return { x0, x1, y0, y1 };
     }
 
@@ -193,16 +194,46 @@
           const i = M.nearestIndex(s.x, xv); if (!Number.isFinite(s.y[i])) continue;
           c.fillStyle = s.color; c.beginPath(); c.arc(sx(s.x[i]), sy(s.y[i]), 3, 0, 7); c.fill();
         }
+        const sn = this.hover.snap;
+        if (sn) {
+          // value of the point the cursor snaps to, next to it
+          const t = `${this.fmtX(sn.x)} ; ${M.fmt(sn.y, 4)}`, X = sx(sn.x), Y = sy(sn.y), w = c.measureText(t).width + 10;
+          const bx = X + 8 + w > L + pw ? X - 8 - w : X + 8, by = Math.max(T + 2, Math.min(T + ph - 20, Y - 22));
+          c.fillStyle = 'rgba(255,255,255,.92)'; c.strokeStyle = sn.color || '#5b6475'; c.lineWidth = 1;
+          c.beginPath(); c.rect(bx + 0.5, by + 0.5, w, 18); c.fill(); c.stroke();
+          c.fillStyle = '#1d2330'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(t, bx + 5, by + 10);
+        }
       }
       c.restore();
     }
 
+    /** x with as many decimals as the visible span needs. */
+    fmtX(x) { const v = this.v || this.curView(); const span = Math.abs(v.x1 - v.x0) || 1; return x.toFixed(Math.max(0, Math.min(4, 3 - Math.floor(Math.log10(span))))); }
+    /** Nearest point of a curve to the cursor (same x, closest on screen). */
+    snapAt(px, py) {
+      let best = null, bd = Infinity;
+      for (const s of this.series) {
+        if (s.ghost || !s.x || s.x.length < 2) continue;
+        const xv = this.lay.ix(px); if (xv < s.x[0] || xv > s.x[s.x.length - 1]) continue;
+        const i = M.nearestIndex(s.x, xv); if (!Number.isFinite(s.y[i])) continue;
+        const d = Math.abs(this.lay.sy(s.y[i]) - py); if (d < bd) { bd = d; best = { x: s.x[i], y: s.y[i], color: s.color, label: s.label }; }
+      }
+      return best;
+    }
     // ---------- myš ----------
     pos(e) { const r = this.cv.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; }
     onWheel(e) {
       if (!this.lay || this.opt.compact) return; e.preventDefault();
       const p = this.pos(e); const xc = this.lay.ix(p.px); const v = this.curView();
       const k = e.deltaY > 0 ? 1.25 : 0.8;
+      if (e.shiftKey || e.ctrlKey || p.px < this.lay.L) {
+        // Y zoom around the cursor (the X axis stays)
+        const yc = this.lay.iy(Math.max(this.lay.T, Math.min(this.lay.T + this.lay.ph, p.py)));
+        const y0 = yc - (yc - v.y0) * k, y1 = yc + (v.y1 - yc) * k;
+        const [f0, f1] = this.yRange(v.x0, v.x1);
+        this.yView = k > 1 && y1 - y0 >= f1 - f0 ? null : { y0, y1 };
+        this.render(); return;
+      }
       let x0 = xc - (xc - v.x0) * k, x1 = xc + (v.x1 - xc) * k;
       const [d0, d1] = this.dataRange();
       if (x1 - x0 >= (d1 - d0)) { this.view = null; } else { x0 = Math.max(d0, x0); x1 = Math.min(d1, x1); this.view = { x0, x1 }; }
@@ -212,7 +243,7 @@
       if (!this.lay || this.opt.compact || e.button !== 0) return;
       this.cv.setPointerCapture(e.pointerId);
       const p = this.pos(e);
-      this.drag = { p, v: this.curView(), moved: false };
+      this.drag = { p, v: this.curView(), moved: false, y: !this.pick && p.px < this.lay.L }; // on the Y axis: move Y
       if (this.pick) this.sel = { a: p.px, b: p.px };
       else this.cv.style.cursor = 'grabbing';
     }
@@ -222,6 +253,11 @@
       if (this.drag) {
         if (Math.abs(p.px - this.drag.p.px) > 3) this.drag.moved = true;
         if (this.pick) { this.sel.b = p.px; this.render(); return; }
+        if (this.drag.y) {
+          if (Math.abs(p.py - this.drag.p.py) > 3) this.drag.moved = true;
+          const v = this.drag.v, dy = (p.py - this.drag.p.py) / this.lay.ph * (v.y1 - v.y0);
+          this.yView = { y0: v.y0 + dy, y1: v.y1 + dy }; this.render(); return;
+        }
         const v = this.drag.v; const kx = (v.x1 - v.x0) / this.lay.pw * (this.reverse() ? 1 : -1);
         const dx = (p.px - this.drag.p.px) * kx;
         const [d0, d1] = this.dataRange(); const span = v.x1 - v.x0;
@@ -230,6 +266,8 @@
       }
       const inPlot = p.px >= this.lay.L && p.px <= this.lay.L + this.lay.pw && p.py >= this.lay.T && p.py <= this.lay.T + this.lay.ph;
       this.hover = inPlot && !this.opt.compact ? { px: p.px, py: p.py, x: this.lay.ix(p.px), y: this.lay.iy(p.py) } : null;
+      if (this.hover) this.hover.snap = this.snapAt(p.px, p.py);
+      this.cv.style.cursor = !this.pick && !inPlot && p.px < this.lay.L ? 'ns-resize' : this.pick ? 'col-resize' : '';
       if (this.opt.onHover) this.opt.onHover(this.hover);
       this.render();
     }

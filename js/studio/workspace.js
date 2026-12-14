@@ -11,7 +11,7 @@
   const S = ST.state, esc = ST.esc;
   const $ = (id) => document.getElementById(id);
   const OUT = 'Spektra', SUB = 'upravena', PROJ = 'projekt.spektra.json';
-  const SPEC_RE = ST.SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|afe[678]|vaf|0|1|2|3|4|5|6|7|8|9)$|\.result\.xml$/i;
+  const SPEC_RE = ST.SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|afe[678]|vaf|dts|raw|mnova|opju|0|1|2|3|4|5|6|7|8|9)$|\.result\.(xml|spectrum)$/i;
   const safe = (t) => String(t || 'spektrum').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'spektrum';
 
   const W = ST.ws = { dir: null, name: '', stack: [], subdirs: [], files: [], savedAt: null, saving: false, err: null, written: new Map() };

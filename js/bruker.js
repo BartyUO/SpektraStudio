@@ -215,6 +215,7 @@
       const titleF = await p.file('title');
       const s = processed({ procs: await procsF.text(), r: await r.arrayBuffer(), acqus, title: titleF ? await titleF.text() : '', expno: d.name, procno: pn, dataset: opt.dataset, where: (opt.dataset ? opt.dataset + '/' : '') + d.name });
       s.srcFile = { name: d.name + '/', size: r.size, mod: r.lastModified, idx: 0, bruker: true, procno: pn };
+      if (opt.dataset) s.sample = { name: opt.dataset }; // experiments of one dataset folder = one sample
       return [s];
     }
     if (twoD) throw new Error('Bruker: 2D spectra (2rr) are not supported yet.');
@@ -227,6 +228,7 @@
       if (p) { const f = await p.file('procs'); if (f) procs = await f.text(); const t = await p.file('title'); if (t) titleT = await t.text(); }
       const s = fromFid({ acqus, procs, fid: await fidF.arrayBuffer(), title: titleT, expno: d.name, dataset: opt.dataset, where: (opt.dataset ? opt.dataset + '/' : '') + d.name });
       s.srcFile = { name: d.name + '/', size: fidF.size, mod: fidF.lastModified, idx: 0, bruker: true, fid: true };
+      if (opt.dataset) s.sample = { name: opt.dataset }; // experiments of one dataset folder = one sample
       return [s];
     }
     throw new Error('Bruker: no processed spectrum (pdata/N/1r).');

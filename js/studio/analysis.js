@@ -12,7 +12,7 @@
     tool: 'compare', stack: false, showPeaks: true, level: null, shoulders: false, tol: null, sort: 'change', onlyChanges: false,
     hoverX: null, rowHover: null,
     sub: { aId: null, bId: null, k: 1, range: null },
-    dec: { id: null, range: null, aux: 'fsd', gamma: 16, K: 2, positions: [], shape: 'gauss', hold: 4, result: null, lower: 'aux', auto: true },
+    dec: { id: null, range: null, aux: 'fsd', gamma: 16, K: 2, positions: [], shape: 'gauss', hold: 4, result: null, lower: 'aux', auto: true, bl: 'linear' },
   };
   ST.analysis = A;
   let main = null, lower = null, rows = [], hoverInfo = null;
@@ -67,7 +67,7 @@
   }
   const peaksPending = (list) => list.some((s) => { const r = pkCache.get(s.id); return !(r && r.key === pkKey(s)); });
   let matchCache = null;
-  const tolOf = (list) => (A.tol != null ? A.tol : B.defaultTol(xUnitOf(list)));
+  const tolOf = (list) => { const u = xUnitOf(list); return A.tolBy && A.tolBy[u] != null ? A.tolBy[u] : B.defaultTol(u); }; // per x unit (12 cm⁻¹ ≠ 12 min)
 
   // ---------- pásy k diskusi ----------
   const discAt = (x, tol) => S.discuss.find((d) => Math.abs(d.x - x) <= tol);
@@ -165,7 +165,7 @@
     const ref = (r.find((q) => q.p) || {}).p;
     hoverInfo = { x: h.x, ref: ref ? ref.x : h.x };
     box.innerHTML = r.slice(0, 15).map((q) => `<div><span><i style="background:${q.s.color}"></i>${esc(q.s.name)}</span><b>${q.p ? fmt(q.p.x, 1) + (ref && q.p !== ref ? ` <span class="hint">Δ ${q.p.x - ref.x >= 0 ? '+' : ''}${fmt(q.p.x - ref.x, 1)}</span>` : '') : '<span class="hint">—</span>'}</b></div>`).join('');
-    $('cursorRead').textContent = `x = ${fmt(h.x, 1)}`;
+    $('cursorRead').textContent = h.snap ? `x = ${fmt(h.snap.x, 2)}  y = ${M.fmt(h.snap.y, 4)}` : `x = ${fmt(h.x, 1)}`;
   }
 
   // ======================= ODEČET =======================
@@ -179,22 +179,22 @@
   }
   function drawSubtract(reset) {
     const { a, b } = subPair(); if (!a || !b) return;
-    const k = A.sub.k;
-    const bk = { x: b.x, y: b.y.map((v) => v * k) };
+    const k = A.sub.k, c0 = A.sub.c || 0;
+    const bk = { x: b.x, y: b.y.map((v) => v * k + c0) };
     const regions = A.sub.range ? [{ a: A.sub.range[0], b: A.sub.range[1], fill: 'rgba(47,111,222,.08)', label: __('range for auto k') }] : [];
     main.set({ series: [{ x: a.x, y: a.y, color: a.color, width: 1.4 }, { x: bk.x, y: bk.y, color: b.color, width: 1.2, dash: true }], dots: [], regions, marks: discMarks(), xUnit: a.xUnit, yLabel: ST.unitYLabel(a), keepView: !reset, zero: false, xRange: null });
-    let d = null; try { d = B.difference(a, b, k); } catch (e) { d = null; }
+    let d = null; try { d = B.difference(a, b, k); if (c0) d.y = d.y.map((v) => v - c0); } catch (e) { d = null; }
     if (lower && d) lower.set({ xTitle: null, series: [{ x: d.x, y: d.y, color: '#1d2330', width: 1.3 }], dots: [], marks: discMarks(), xUnit: a.xUnit, yLabel: __('difference'), keepView: true, zero: true, xRange: null });
     if (lower && main.view) lower.setView(main.view); else if (lower) lower.setView(null);
-    const lg = $('anLegend'); if (lg) lg.innerHTML = `<div><i style="background:${a.color}"></i>A: ${esc(a.name)}</div><div><i style="background:${b.color};opacity:.7"></i>${fmt(k, 3)} × B: ${esc(b.name)}</div>`;
+    const lg = $('anLegend'); if (lg) lg.innerHTML = `<div><i style="background:${a.color}"></i>A: ${esc(a.name)}</div><div><i style="background:${b.color};opacity:.7"></i>${fmt(k, 3)} × B${c0 ? ` ${c0 > 0 ? '+' : '−'} ${M.fmt(Math.abs(c0), 3)}` : ''}: ${esc(b.name)}</div>`;
   }
   function keepDifference() {
     const { a, b } = subPair(); if (!a || !b) return;
-    const d = B.difference(a, b, A.sub.k);
+    const d = B.difference(a, b, A.sub.k); const c0 = A.sub.c || 0; if (c0) d.y = d.y.map((v) => v - c0);
     const xs = [], ys = []; for (let i = 0; i < d.x.length; i++) if (Number.isFinite(d.y[i])) { xs.push(d.x[i]); ys.push(d.y[i]); }
     const kk = fmt(A.sub.k, 3);
-    const s = SS.makeSpectrum({ name: `${a.name} − ${kk === '1' ? '' : kk + '·'}${b.name}`, x: xs, y: ys, xUnit: a.xUnit, yUnit: a.yUnit, source: __('difference spectrum'), meta: { Origin: `${a.name} − ${kk} × ${b.name}` } });
-    s.derived = { op: 'sub', a: a.name, b: b.name, k: A.sub.k }; s.ready = true;
+    const s = SS.makeSpectrum({ name: `${a.name} − ${kk === '1' ? '' : kk + '·'}${b.name}`, x: xs, y: ys, xUnit: a.xUnit, yUnit: a.yUnit, source: __('difference spectrum'), meta: { Origin: `${a.name} − (${kk} × ${b.name}${c0 ? ` ${c0 > 0 ? '+' : '−'} ${M.fmt(Math.abs(c0), 4)}` : ''})` } });
+    s.derived = { op: 'sub', a: a.name, b: b.name, k: A.sub.k, c: c0 || undefined }; s.ready = true;
     s.sample = { name: s.name };
     const prev = Array.from(S.selected);
     ST.addSpectra([s], __('Difference spectrum'));
@@ -225,7 +225,7 @@
     return (x) => ya + (yb - ya) * (x - a) / (b - a);
   }
   function buildModel(s, positions, range) {
-    const d = A.dec; const [a, b] = range; const line = edgeLine(s, a, b);
+    const d = A.dec; const [a, b] = range; const zero = d.bl === 'zero'; const line = zero ? () => 0 : edgeLine(s, a, b); // zero: components sit on y = 0 (absorbance), not on a line between the range ends
     const step = Math.abs(M.typicalStep(s.x)) || 1;
     const peaks = positions.map((c) => {
       const pk = F.peakFromClick(s.x, s.y, c, range, d.shape, false, line);
@@ -236,7 +236,7 @@
       return pk;
     });
     const xc = (a + b) / 2;
-    return { peaks, bg: { type: 'linear', b: [line(xc), (line(b) - line(a)) / (b - a)] }, range: [a, b] };
+    return { peaks, bg: zero ? { type: 'none', b: [] } : { type: 'linear', b: [line(xc), (line(b) - line(a)) / (b - a)] }, range: [a, b] };
   }
   function runFit(s, positions) {
     const d = A.dec; if (!d.range || !positions.length) return null;
@@ -291,9 +291,9 @@
     const lvlAuto = A.level == null;
     let h = `<div class="sec"><h3>${__('At cursor')}</h3><div class="readout" id="anRead"></div></div>
       <div class="sec"><h3>${__('Peaks')}</h3>
-        <div class="field"><label>Hladina <b id="lvV">${lvlAuto ? 'auto' : A.level + ' %'}</b></label><input type="range" id="lv" min="1" max="40" step="1" value="${lvlAuto ? 5 : A.level}"></div>
+        <div class="field"><label>${__('Threshold')} <b id="lvV">${lvlAuto ? 'auto' : A.level + ' %'}</b></label><input type="range" id="lv" min="1" max="40" step="1" value="${lvlAuto ? 5 : A.level}"></div>
         <div class="row"><label><input type="checkbox" id="lvA" ${lvlAuto ? 'checked' : ''}> ${__('automatic (6× noise)')}</label><label><input type="checkbox" id="shC" ${A.shoulders ? 'checked' : ''}> ${__('shoulders')}</label></div>
-        <div class="field"><label>${__('Matching tolerance')} <b id="tlV">${fmt(tolOf(list), 1)} ${ux(xUnitOf(list))}</b></label><input type="range" id="tl" min="2" max="30" step="1" value="${tolOf(list)}"></div>
+        <div class="field"><label>${__('Matching tolerance')} <b id="tlV">${+tolOf(list).toPrecision(2)} ${ux(xUnitOf(list))}</b></label><input type="range" id="tl" min="${B.defaultTol(xUnitOf(list)) / 6}" max="${B.defaultTol(xUnitOf(list)) * 2.5}" step="${B.defaultTol(xUnitOf(list)) / 12}" value="${tolOf(list)}"></div>
         <div class="row"><label><input type="checkbox" id="ocC" ${A.onlyChanges ? 'checked' : ''}> ${__('changes only in table')}</label><button id="btCopy" title="${__('Band table to clipboard (Excel, Word)')}">${__('Copy table')}</button></div>
       </div>`;
     h += discSection();
@@ -301,7 +301,7 @@
     $('lv').addEventListener('input', (e) => { A.level = +e.target.value; $('lvA').checked = false; $('lvV').textContent = A.level + ' %'; refresh(); });
     $('lvA').addEventListener('change', (e) => { A.level = e.target.checked ? null : +$('lv').value; $('lvV').textContent = A.level == null ? 'auto' : A.level + ' %'; refresh(); });
     $('shC').addEventListener('change', (e) => { A.shoulders = e.target.checked; refresh(); });
-    $('tl').addEventListener('input', (e) => { A.tol = +e.target.value; $('tlV').textContent = `${A.tol} ${ux(xUnitOf(list))}`; refresh(); });
+    $('tl').addEventListener('input', (e) => { const u = xUnitOf(list); (A.tolBy = A.tolBy || {})[u] = +e.target.value; $('tlV').textContent = `${+A.tolBy[u].toPrecision(2)} ${ux(u)}`; refresh(); });
     $('ocC').addEventListener('change', (e) => { A.onlyChanges = e.target.checked; renderTable(); });
     $('btCopy').addEventListener('click', () => {
       computeRows();
@@ -324,6 +324,8 @@
       const d = S.discuss.find((q) => q.id === inp.closest('.disc-item').dataset.id); if (!d) return;
       ST.pushUndo(__('Edit discussion band')); d[inp.dataset.f] = inp.value; ST.autosave(); redrawMain();
     }));
+    // assignment to atoms of the structure: vibrational spectra only (IR, Raman)
+    if (!specsOf().some((q) => ST.isIR(q) || ST.isRaman(q))) el.querySelectorAll('[data-asg]').forEach((b) => b.remove());
     el.querySelectorAll('[data-asg]').forEach((b) => b.addEventListener('click', () => { const d = S.discuss.find((q) => q.id === b.dataset.asg); if (d) ST.assignDialog(d, specsOf()); }));
     el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { ST.pushUndo(__('Remove band from discussion')); S.discuss = S.discuss.filter((q) => q.id !== b.dataset.del); ST.emit('analysis'); }));
     const cp = $('discCopy'); if (cp) cp.addEventListener('click', () => {
@@ -338,11 +340,14 @@
     if (!a || !b) { el.innerHTML = `<div class="sec"><h3>${__('Subtraction')}</h3><p class="hint">${__('You need at least two spectra.')}</p></div>`; return; }
     const opts = (sel) => list.map((s) => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
     const kmax = Math.max(2, Math.ceil(A.sub.k * 2 * 10) / 10);
-    el.innerHTML = `<div class="sec"><h3>${__('Subtraction A − k · B')}</h3>
+    let bmax = 0; for (const v of b.y) if (Number.isFinite(v) && Math.abs(v) > bmax) bmax = Math.abs(v);
+    const cMax = +(bmax || 1).toPrecision(2), cStep = +(cMax / 500).toPrecision(1);
+    el.innerHTML = `<div class="sec"><h3>${__('Subtraction A − (k · B + c)')}</h3>
       <div class="field"><label>${__('A (e.g. after reaction)')}</label><select id="sbA" style="width:100%">${opts(a.id)}</select></div>
       <div class="field"><label>${__('B (e.g. before reaction)')}</label><select id="sbB" style="width:100%">${opts(b.id)}</select></div>
       <div class="row"><button id="sbSw">${__('⇅ Swap')}</button></div>
       <div class="field"><label>${__('Factor k')} <b><input type="number" id="sbKn" value="${(+A.sub.k).toFixed(4)}" step="0.001" style="width:80px"></b></label><input type="range" id="sbK" min="0" max="${kmax}" step="0.001" value="${A.sub.k}"></div>
+      <div class="field"><label title="${__('Shifts B up or down without scaling: A − (k·B + c)')}">${__('Offset c')} <b><input type="number" id="sbCn" value="${+(A.sub.c || 0).toPrecision(4)}" step="${cStep}" style="width:80px"></b></label><input type="range" id="sbC" min="${-cMax}" max="${cMax}" step="${cStep}" value="${A.sub.c || 0}"></div>
       <div class="row"><button id="sbAuto" title="${__('Least squares over the whole overlap')}">Auto</button><button id="sbAutoR" title="${__('Least squares only in a range where nothing changes')}">${__('Auto in range…')}</button><button id="sbNull" title="${__('k such that the chosen band of B vanishes in the difference')}">${__('Null a band…')}</button></div>
       ${A.sub.range ? `<p class="hint">${__('Auto from range')} ${fmt(A.sub.range[0], 0)}–${fmt(A.sub.range[1], 0)} <button class="ghost sm" id="sbRx">${__('clear')}</button></p>` : ''}
       <div class="row" style="margin-top:10px"><button class="primary" id="sbKeep">${__('Keep as spectrum')}</button></div>
@@ -352,6 +357,8 @@
     $('sbSw').addEventListener('click', () => { const t = A.sub.aId; A.sub.aId = A.sub.bId; A.sub.bId = t; refresh(true); });
     const setK = (k, rerender) => { A.sub.k = k; $('sbKn').value = (+k).toFixed(4); drawSubtract(false); if (rerender) rightSubtract(el); };
     $('sbK').addEventListener('input', (e) => setK(+e.target.value));
+    $('sbC').addEventListener('input', (e) => { A.sub.c = +e.target.value; $('sbCn').value = +A.sub.c.toPrecision(4); drawSubtract(false); });
+    $('sbCn').addEventListener('change', (e) => { A.sub.c = +e.target.value || 0; $('sbC').value = A.sub.c; drawSubtract(false); });
     $('sbKn').addEventListener('change', (e) => setK(+e.target.value || 0, true));
     $('sbAuto').addEventListener('click', () => { A.sub.range = null; setK(B.subFactor(a, b, null), true); });
     $('sbAutoR').addEventListener('click', () => main.pickRange(__('Drag over a range where the spectra should not differ'), (x0, x1) => { A.sub.range = [x0, x1]; setK(B.subFactor(a, b, [x0, x1]), true); }));
@@ -385,7 +392,7 @@
         <p class="hint">${__('Click in the upper chart to add a position. The helper curve only serves to find positions, not for quantities.')}</p>
         <div class="row"><button id="dcFind">${__('Find again')}</button></div></div>`;
       h += `<div class="sec"><h3>3 · Fit</h3>
-        <div class="row"><select id="dcSh">${[['gauss', 'Gauss'], ['lorentz', 'Lorentz'], ['pv', 'pseudo-Voigt']].map(([k, l]) => `<option value="${k}" ${d.shape === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <div class="row"><select id="dcSh">${[['gauss', 'Gauss'], ['lorentz', 'Lorentz'], ['pv', 'pseudo-Voigt']].map(([k, l]) => `<option value="${k}" ${d.shape === k ? 'selected' : ''}>${l}</option>`).join('')}</select><select id="dcBl" title="${__('Baseline under the components')}"><option value="linear" ${d.bl !== 'zero' ? 'selected' : ''}>${__('baseline: line between range ends')}</option><option value="zero" ${d.bl === 'zero' ? 'selected' : ''}>${__('baseline: zero (y = 0)')}</option></select>
           <span class="hint">${__('positions ±')}</span><input type="number" id="dcH" value="${d.hold}" min="0" step="1" style="width:50px"><span class="hint">${ux(s.xUnit)}</span></div>
         <div class="row" style="margin-top:6px"><button class="primary" id="dcFit" ${d.positions.length ? '' : 'disabled'}>${__('Fit')} (${d.positions.length})</button><button id="dcAuto" title="${__('Adds and removes components automatically based on residuals and the BIC criterion')}">${__('Number of components automatically')}</button></div>
         ${stale ? `<div class="note warn">${__('Data changed in Preparation – the fit is outdated, run it again.')}</div>` : ''}
@@ -412,6 +419,7 @@
     $('dcPos').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; A.dec.positions.splice(+b.dataset.rm, 1); A.dec.result = null; refresh(); });
     $('dcFind').addEventListener('click', () => { findPositions(s); refresh(); });
     $('dcSh').addEventListener('change', (e) => { A.dec.shape = e.target.value; });
+    $('dcBl').addEventListener('change', (e) => { A.dec.bl = e.target.value; A.dec.result = null; refresh(); });
     $('dcH').addEventListener('change', (e) => { A.dec.hold = Math.max(0, +e.target.value || 0); });
     $('dcFit').addEventListener('click', () => {
       try { A.dec.result = runFit(s, A.dec.positions); A.dec.lower = 'aux'; ST.status(`Fit: ${A.dec.result.peaks.length} ${__('components, R²')} ${fmt(A.dec.result.stats.R2, 4)}.`); }
@@ -472,7 +480,7 @@
     const tbl = A.tool === 'compare' || A.tool === 'gcms' || A.tool === 'pda'; // lower panel is HTML (table / mass spectrum), not a chart
     el.innerHTML = `<div class="an-wrap"><div class="an-main"><div id="anChart"></div><div class="chart-legend" id="anLegend"></div></div><div class="an-lower${tbl ? ' tbl' : ''}" id="anLower">${tbl ? '' : '<div class="lower-head" id="anLowerHead"></div><div id="anLowerChart"></div>'}</div></div>`;
     main = new ST.Chart($('anChart'), {
-      onHover: (h) => { if (A.tool === 'compare') readout(h); else $('cursorRead').textContent = h ? `x = ${fmt(h.x, 1)}  y = ${M.fmt(h.y, 4)}` : ''; A.hoverX = h ? h.x : null; },
+      onHover: (h) => { if (A.tool === 'compare') readout(h); else $('cursorRead').textContent = h ? `x = ${h.snap ? fmt(h.snap.x, 2) : fmt(h.x, 1)}  y = ${M.fmt(h.snap ? h.snap.y : h.y, 4)}` : ''; A.hoverX = h ? h.x : null; },
       onClick: (p) => {
         if (A.tool === 'compare') flashRow(p.x);
         if (A.tool === 'nmr') ST.nmrTool.click(p, mctx());
@@ -483,7 +491,7 @@
       onView: sync('main'),
     });
     ST.anChart = main;
-    if (!tbl) lower = new ST.Chart($('anLowerChart'), { onView: sync('lower'), onHover: (h) => { $('cursorRead').textContent = h ? `x = ${fmt(h.x, 1)}  y = ${M.fmt(h.y, 4)}` : ''; } });
+    if (!tbl) lower = new ST.Chart($('anLowerChart'), { onView: sync('lower'), onHover: (h) => { $('cursorRead').textContent = h ? `x = ${h.snap ? fmt(h.snap.x, 2) : fmt(h.x, 1)}  y = ${M.fmt(h.snap ? h.snap.y : h.y, 4)}` : ''; } });
     if (A.tool === 'deconv') { const s = decSpec(); if (s && A.dec.range && !A.dec.positions.length) findPositions(s); }
     redrawMain(true);
     if (A.tool === 'compare') renderTable();

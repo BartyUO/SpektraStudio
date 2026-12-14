@@ -10,6 +10,8 @@
   const SS = window.SS, IO = SS.io || SS.IO;
   if (!IO || !IO.loadBuffer) return;
 
+  /** Diode-array matrices (time or volume × wavelength) per chromatogram id, in memory only. */
+  SS.pdaData = SS.pdaData || new Map();
   // extra units (additive)
   SS.units.x.mL = SS.units.x.mL || { cs: 'Objem (mL)', en: 'Volume (mL)', short: 'mL', reverse: false };
   SS.units.y.mAU = SS.units.y.mAU || { cs: 'Absorbance (mAU)', en: 'Absorbance (mAU)' };
@@ -66,7 +68,7 @@
   function isBiotage(name, text) { return /\.result\.xml$/i.test(name) || (/<Execution>/.test(text.slice(0, 400)) && text.includes('uvCoordinates')); }
   function biotage(text, name) {
     const attr = (tag) => { const m = text.match(new RegExp('<' + tag + ' value="([^"]*)"')); return m ? m[1] : ''; };
-    const sample = attr('sample') || stem(name);
+    const sample = attr('sample') || stem(name).replace(/^.*-@-/, '');
     const l1 = attr('uvWaveLength1'), l2 = attr('uvWaveLength2'), s0 = attr('sumStartWavelength'), s1 = attr('sumEndWavelength');
     const fr = [];
     const fm = text.match(/<fractions>([\s\S]*?)<\/fractions>/);
@@ -86,6 +88,29 @@
     out.forEach((s) => { s.sample = { name: sample }; });
     if (!out.length) throw new Error('Biotage: v souboru nejsou UV záznamy.');
     return out;
+  }
+
+  /** Biotage .result.spectrum: diode array – CSV rows "volume µL, 201 absorbances 200–800 nm (3 nm)", no header.
+      → max plot vs. volume with the whole matrix behind it (UV spectrum at any volume in Analysis). */
+  function isBiotageDAD(name, text) {
+    if (/\.result\.spectrum$/i.test(name)) return true;
+    const l = text.slice(0, 4000).split(/\r?\n/)[0].split(',');
+    return /\.spectrum$/i.test(name) && l.length > 100 && l.every((v) => /^-?\d+(\.\d+)?$/.test(v.trim()));
+  }
+  function biotageDAD(text, name) {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    const nw = lines[0].split(',').length - 1;
+    if (nw < 10) throw new Error('Biotage: neznámý formát souboru .spectrum.');
+    const wl = new Float64Array(nw); for (let k = 0; k < nw; k++) wl[k] = 200 + (600 / (nw - 1)) * k;
+    const t = [], rows = [];
+    for (const l of lines) { const v = l.split(','); if (v.length !== nw + 1) continue; t.push(+v[0] / 1000); const r = new Float64Array(nw); for (let k = 0; k < nw; k++) r[k] = +v[k + 1]; rows.push(r); }
+    const i0 = Math.max(0, Array.from(wl).findIndex((w) => w >= 210));
+    const y = rows.map((r) => { let m = -Infinity; for (let k = i0; k < r.length; k++) if (r[k] > m) m = r[k]; return m; });
+    const nm = stem(name).replace(/^.*-@-/, '').replace(/\.result$/i, '');
+    const s = SS.makeSpectrum({ name: `${nm} – DAD max plot`, x: t, y, xUnit: 'mL', yUnit: 'mAU', meta: { Technique: 'Flash-PDA', Instrument: 'Biotage Isolera', Format: 'Biotage (.result.spectrum)', Wavelengths: `200–800 nm (${nw})`, Detection: `max plot ≥ ${Math.round(wl[i0])} nm` }, source: base(name) });
+    s.sample = { name: nm };
+    SS.pdaData.set(s.id, { t: Float64Array.from(t), wl, rows, scale: 1 });
+    return [s];
   }
 
   // ---------- OLE2 (Compound File) ----------
@@ -178,8 +203,6 @@
     SS.pdaData.set(out[0].id, { t, wl, rows, scale: 1 / 1000 });
     return out;
   }
-  SS.pdaData = SS.pdaData || new Map();
-
   // ---------- SQLite (read-only, enough for table scans) ----------
   function sqlite(u8) {
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
@@ -266,15 +289,15 @@
       const inst = String(m.m_sInstrumentClassName || '').replace(/^W|Profile$/g, '');
       const set = main.filter((q) => q.c >= 8).length > 1 && c >= 8 ? ` #${k}` : '';
       const col = (j) => { const y = new Float64Array(n); for (let i = 0; i < n; i++) y[i] = v[i * c + j]; return y; };
-      const meta = { Technique: 'GPC-MALS', Instrument: `Wyatt ${inst}`, Format: 'Wyatt ASTRA (' + (base(name).match(/\.(\w+)$/) || [, ''])[1] + ')' };
+      const meta = { Technique: 'SEC/GPC', Instrument: `Wyatt ${inst}`, Format: 'Wyatt ASTRA (' + (base(name).match(/\.(\w+)$/) || [, ''])[1] + ')' };
       if (c >= 8) {
         // light scattering detectors: the middle one ≈ 90° (DAWN 18: detector 11, HELEOS 8: detector 5)
         const j = c === 18 ? 10 : c === 8 ? 4 : Math.floor(c / 2);
-        out.push(SS.makeSpectrum({ name: `${nm} – LS det. ${j + 1}${set}`, x: t, y: col(j), xUnit: 'min', yUnit: 'V', meta: Object.assign({ Detection: `light scattering, detector ${j + 1} of ${c}` }, meta), source: base(name) }));
+        out.push(SS.makeSpectrum({ name: `${nm} – LS det. ${j + 1}${set}`, x: t, y: col(j), xUnit: 'min', yUnit: 'V', meta: Object.assign({ Detector: 'MALS', Detection: `light scattering (MALS), detector ${j + 1} of ${c}` }, meta), source: base(name) }));
       } else {
         for (let j = 0; j < c; j++) {
           const y = col(j); if (flat(t, y)) continue;
-          out.push(SS.makeSpectrum({ name: `${nm} – AUX ${j + 1}`, x: t, y, xUnit: 'min', yUnit: 'V', meta: Object.assign({ Detection: `auxiliary input ${j + 1} (RI / UV)` }, meta), source: base(name) }));
+          out.push(SS.makeSpectrum({ name: `${nm} – AUX ${j + 1}`, x: t, y, xUnit: 'min', yUnit: 'V', meta: Object.assign({ Detector: `AUX ${j + 1}`, Detection: `auxiliary input ${j + 1} (e.g. UV/PDA wavelength, RI)` }, meta), source: base(name) }));
         }
       }
     }
@@ -289,7 +312,7 @@
       const d = T ? Math.abs(t[t.length - 1] - T[T.length - 1]) : 0;
       if (!ri || d < ri.d) ri = { t, y, d };
     }
-    if (ri) out.push(SS.makeSpectrum({ name: `${nm} – RI`, x: ri.t, y: ri.y, xUnit: 'min', yUnit: 'au', meta: { Technique: 'GPC-MALS', Instrument: 'Wyatt Optilab (RI)', Detection: 'differential refractive index', Format: 'Wyatt ASTRA' }, source: base(name) }));
+    if (ri) out.push(SS.makeSpectrum({ name: `${nm} – RI`, x: ri.t, y: ri.y, xUnit: 'min', yUnit: 'au', meta: { Technique: 'SEC/GPC', Detector: 'RI', Instrument: 'Wyatt Optilab (RI)', Detection: 'differential refractive index', Format: 'Wyatt ASTRA' }, source: base(name) }));
     if (!out.length) throw new Error('ASTRA: v souboru nejsou naměřená data.');
     out.forEach((s) => { s.sample = { name: nm }; });
     return out;
@@ -300,14 +323,19 @@
   IO.loadBuffer = async (name, buffer) => {
     const u8 = new Uint8Array(buffer), ext = (String(name).match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
     if (/^afe\d$/.test(ext) || (u8[0] === 0x1F && u8[1] === 0x8B && /^af/.test(ext))) return astra(buffer, name);
+    if (ext === 'dts') throw new Error('Malvern Zetasizer (.dts) zatím neumíme číst – v programu Zetasizer exportujte výsledky jako text (CSV).');
+    if (ext === 'raw') throw new Error('Thermo Xcalibur (.raw) je uzavřený formát – převeďte soubor na mzML (MSConvert, ProteoWizard) nebo exportujte spektrum jako text.');
+    if (ext === 'mnova') throw new Error('MestReNova (.mnova) je uzavřený formát – v MestReNova exportujte spektrum jako JCAMP-DX, nebo otevřete původní složku Bruker.');
+    if (ext === 'opju') throw new Error('Origin (.opju) je uzavřený formát – v Originu exportujte data jako CSV nebo ASCII.');
     if (ext === 'vaf') throw new Error('ASTRA 5 (.vaf) je databáze MS Access – otevřete soubor v ASTRA 6 nebo novější a uložte jako .afe.');
     if (isOLE(u8) && ext === 'lcd') return lcd(buffer, name);
     if (isSpecord(u8)) return specord(buffer, name);
+    if (ext === 'spectrum') { const text = IO.decodeText(buffer); if (isBiotageDAD(name, text)) return biotageDAD(text, name); }
     if (ext === 'xml' || (u8[0] === 0x3C && u8.length > 40)) {
       const text = IO.decodeText(buffer);
       if (isBiotage(name, text)) return biotage(text, name);
     }
     return orig(name, buffer);
   };
-  SS.formats = { specord, biotage, lcd, astra, cfb, sqlite, lcdMatrix };
+  SS.formats = { specord, biotage, biotageDAD, lcd, astra, cfb, sqlite, lcdMatrix };
 })();

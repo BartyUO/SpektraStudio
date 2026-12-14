@@ -196,6 +196,7 @@
   function emptyWork(work) {
     work.innerHTML = `<div class="empty-work"><h2>${__('Start by loading spectra')}</h2><div>${__('Drop files here or open the folder with the instrument data.')}</div>
       <div class="start-formats">${FORMATS.map((f) => `<span>${f}</span>`).join('')}</div>
+      <p class="hint">${__('Bruker NMR and Agilent .D data are folders: drag the whole folder here, or use Open folder.')}</p>
       <div class="btns"><button class="primary" data-cmd="openDir" title="${__('Spectra in the folder are shown; files are never modified, edits are saved alongside in the Spektra subfolder')}">${__('Open folder')}</button><button data-cmd="open">${__('Open files')}</button><button data-cmd="demo">${__('Try sample data')}</button></div>
       <div class="start-recent" id="startRecent" hidden></div>
       <p class="hint" style="margin-top:14px">${__('Original files in the folder are never overwritten. Edits, figures and processed spectra (CSV) are saved to the subfolder')} <b>Spektra</b> ${__('and restored the next time you open it.')}</p></div>`;
@@ -216,7 +217,7 @@
     work.innerHTML = '<div id="prepChart"></div>';
     if (chart) chart.destroy();
     chart = new ST.Chart($('prepChart'), {
-      onHover: (h) => { const a = ST.active(); const g = a && ST.isGCMS && ST.isGCMS(a); $('cursorRead').textContent = h ? `x = ${fmt(h.x, g ? 3 : 1)}  y = ${M.fmt(h.y, 4)}${g ? '  · ' + __('click = mass spectrum') : ''}` : ''; },
+      onHover: (h) => { const a = ST.active(); const g = a && ST.isGCMS && ST.isGCMS(a); $('cursorRead').textContent = h ? `x = ${fmt(h.snap ? h.snap.x : h.x, g ? 3 : 2)}  y = ${M.fmt(h.snap ? h.snap.y : h.y, 4)}${g ? '  · ' + __('click = mass spectrum') : ''}` : ''; },
       // GC-MS: a click on the chromatogram opens the mass spectrum at that retention time
       onClick: (p) => { const a = ST.active(); if (a && ST.isGCMS && ST.isGCMS(a) && ST.msDialog) ST.msDialog(a, p.x); },
     });
@@ -494,7 +495,7 @@
     const d = smp.smiles || smp.molfile ? ST.molDepict && ST.molDepict(smp, 240, 130, { avbl: 24 }) : null;
     el.innerHTML = warn + `<h3>${__('Spectrum')}</h3>
       <div class="field"><label>${__('Name')}</label><input type="text" id="smpName" value="${esc(s.name)}" style="width:100%"></div>
-      <div class="kv"><span>${__('Sample')}</span><span><b>${esc(ST.sampleKey(s))}</b>${peers.length > 1 ? ` · ${peers.length} ${ST.tn(peers.length, 'spectrum', 'spectra')}` : ''}</span><span>${__('File')}</span><span>${esc(s.source || '–')}</span><span>${__('Range')}</span><span>${esc(xr)}</span><span>${__('Points')}</span><span>${s.original.x.length}</span><span>${__('Technique')}</span><span>${esc(ST.techLabel(s))}</span></div>
+      <div class="kv"><span>${__('Sample')}</span><span><b>${esc(ST.sampleKey(s))}</b>${peers.length > 1 ? ` · ${peers.length} ${ST.tn(peers.length, 'spectrum', 'spectra')}` : ''}</span><span>${__('File')}</span><span title="${__('Path inside the open folder (the browser does not reveal the full disk path)')}">${esc(s.srcFile && ST.ws && ST.ws.dir ? (ST.ws.stack || []).map((d) => d.name).concat(ST.ws.name).join('/') + '/' + s.srcFile.name.replace(/\/$/, '') : s.source || '–')}</span><span>${__('Range')}</span><span>${esc(xr)}</span><span>${__('Points')}</span><span>${s.original.x.length}</span><span>${__('Technique')}</span><span>${esc(ST.techLabel(s))}</span></div>
       ${d ? `<div class="mol-box" id="smpMol" style="cursor:pointer" title="${__('Open the sample page')}">${d.svg}</div>` : ''}
       ${(s.tags || []).length ? `<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px">${ST.tagChips(s.tags)}</div>` : ''}
       <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:4px"><button class="primary" id="smpOpen" title="${__('Structure, all spectra of the sample, tags, notes and characterization text')}">${__('Sample page →')}</button>${d ? '' : `<button id="smpDraw">${__('Draw structure…')}</button>`}${ST.isGCMS && ST.isGCMS(s) ? `<button id="smpMS">${__('Mass spectrum…')}</button>` : ''}</div>`;

@@ -12,6 +12,15 @@
       level = null → automaticky (6× šum). Vrací [{x, y, h, rel, fwhm, sh}] seřazené podle x. */
   B.peaks = (x, y, opt = {}) => {
     if (!x || x.length < 15) return [];
+    // chromatograms (time, volume) with many points: single-point noise spikes are not peaks – search a smoothed
+    // trace (moving average over ~0.25 % of the run) and keep peaks wider than the smoothing window
+    if (/^(min|s|mL)$/.test(opt.xUnit || '') && x.length > 800 && !opt._sm) {
+      const n = y.length, w = Math.max(3, Math.round(n / 400)) | 1, h = w >> 1, ys = new Float64Array(n);
+      let acc = 0; for (let i = 0; i < Math.min(n, h + 1); i++) acc += y[i];
+      for (let i = 0; i < n; i++) { const lo = Math.max(0, i - h), hi = Math.min(n - 1, i + h); ys[i] = acc / (hi - lo + 1); if (i + h + 1 < n) acc += y[i + h + 1]; if (i - h >= 0) acc -= y[i - h]; }
+      const dx = Math.abs(x[n - 1] - x[0]) / (n - 1);
+      return B.peaks(x, ys, Object.assign({}, opt, { _sm: true })).filter((p) => !(p.fwhm > 0) || p.fwhm >= 2 * w * dx).map((p) => { let i = 0, b = Infinity; for (let k = 0; k < n; k++) { const d = Math.abs(x[k] - p.x); if (d < b) { b = d; i = k; } } return Object.assign(p, { y: y[i] }); });
+    }
     const base = P.peakLevelBase(x, y, false);
     const level = opt.level != null ? opt.level : P.autoPeakLevel(base);
     const thr = level / 100 * base.hmax;

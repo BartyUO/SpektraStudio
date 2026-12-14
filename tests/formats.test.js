@@ -35,6 +35,13 @@ const ab = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
     let im = 0; for (let i = 0; i < r[0].y.length; i++) if (r[0].y[i] > r[0].y[im]) im = i;
     ok(r[0].xUnit === 'mL' && Math.abs(r[0].x[im] - 20) < 1e-9 && /18\.0–22\.0 mL/.test(r[0].meta.Fractions), 'Biotage: volume in mL, peak at 20 mL, fraction listed');
   }
+  // ---------- Biotage diode array (.result.spectrum) ----------
+  {
+    const rows = Array.from({ length: 60 }, (_, i) => [i * 500].concat(Array.from({ length: 201 }, (_, k) => Math.round(800 * Math.exp(-((i - 30) ** 2) / 20) * Math.exp(-(((200 + 3 * k) - 260) ** 2) / 400)))).join(','));
+    const r = await IO.loadBuffer('System-@-lah-2.result.spectrum', ab(Buffer.from(rows.join('\r\n'))));
+    const s = r[0], m = ctx.SS.pdaData.get(s.id); let im = 0; for (let i = 0; i < s.y.length; i++) if (s.y[i] > s.y[im]) im = i;
+    ok(r.length === 1 && s.xUnit === 'mL' && Math.abs(s.x[im] - 15) < 1e-9 && m && m.rows.length === 60 && m.wl.length === 201 && m.wl[200] === 800, 'Biotage DAD: max plot vs. volume (peak at 15 mL), 60 × 201 matrix 200–800 nm kept');
+  }
   // ---------- Shimadzu PDA delta coding ----------
   {
     // one time point, 6 wavelengths: 5, +3, −2, +300, −1000, +70000 → 5, 8, 6, 306, −694, 69306

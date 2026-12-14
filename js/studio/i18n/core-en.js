@@ -47,6 +47,11 @@ window.SS = window.SS || {};
   'SPECORD: neplatný počet bodů.': 'SPECORD: invalid number of points.',
   'Shimadzu .lcd: data PDA nelze přečíst.': 'Shimadzu .lcd: the PDA data cannot be read.',
   'Shimadzu .lcd: soubor neobsahuje data z PDA detektoru (jiné detektory zatím nečteme).': 'Shimadzu .lcd: the file has no PDA detector data (other detectors are not read yet).',
+  'Malvern Zetasizer (.dts) zatím neumíme číst – v programu Zetasizer exportujte výsledky jako text (CSV).': 'Malvern Zetasizer (.dts) cannot be read yet – export the results from the Zetasizer software as text (CSV).',
+  'Thermo Xcalibur (.raw) je uzavřený formát – převeďte soubor na mzML (MSConvert, ProteoWizard) nebo exportujte spektrum jako text.': 'Thermo Xcalibur (.raw) is a closed format – convert the file to mzML (MSConvert, ProteoWizard) or export the spectrum as text.',
+  'MestReNova (.mnova) je uzavřený formát – v MestReNova exportujte spektrum jako JCAMP-DX, nebo otevřete původní složku Bruker.': 'MestReNova (.mnova) is a closed format – export the spectrum from MestReNova as JCAMP-DX, or open the original Bruker folder.',
+  'Origin (.opju) je uzavřený formát – v Originu exportujte data jako CSV nebo ASCII.': 'Origin (.opju) is a closed format – export the data from Origin as CSV or ASCII.',
+  'Biotage: neznámý formát souboru .spectrum.': 'Biotage: unknown .spectrum file format.',
 };
 /* Messages with numbers or names: [regex on Czech, English replacement]. */
 window.SS.studioI18n.coreErrEnRe = [

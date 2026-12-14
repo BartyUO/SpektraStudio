@@ -308,3 +308,6 @@ table.db td { vertical-align: middle; }
 table.db tbody tr { cursor: pointer; }
 table.db tr.cur td { background: #e8f0fd; }
 table.db svg { display: block; }
+.pda-map canvas { display: block; margin: 4px 0 0 8px; cursor: crosshair; }
+.pda-tabs { margin-right: 8px; vertical-align: middle; text-transform: none; letter-spacing: 0; }
+.pda-tabs button { font-size: 11px; padding: 1px 8px; }

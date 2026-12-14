@@ -545,7 +545,6 @@ window.SS = window.SS || {};
   'Style template': 'Šablona stylu',
   'subfolder… (': 'podsložka… (',
   'Subtraction': 'Odečet',
-  'Subtraction A − k · B': 'Odečet A − k · B',
   'Suggest a band that does not change in the set': 'Navrhnout pás, který se v sadě nemění',
   'Suggest steps for selected': 'Navrhnout postup pro vybraná',
   'Suggest steps for selected (': 'Navrhnout postup pro vybraná (',
@@ -926,6 +925,17 @@ window.SS = window.SS || {};
   'UV spectrum from chromatogram': 'UV spektrum z chromatogramu',
   'Wavelengths': 'Vlnové délky',
   'Detection': 'Detekce',
+  'Threshold': 'Hladina',
+  'Path inside the open folder (the browser does not reveal the full disk path)': 'Cesta v otevřené složce (prohlížeč celou cestu na disku neprozradí)',
+  'Subtraction A − (k · B + c)': 'Odečet A − (k · B + c)',
+  'Shifts B up or down without scaling: A − (k·B + c)': 'Posune B nahoru nebo dolů bez násobení: A − (k·B + c)',
+  'Offset c': 'Posun c',
+  'Baseline under the components': 'Základní linie pod složkami',
+  'baseline: line between range ends': 'základ: přímka mezi konci úseku',
+  'baseline: zero (y = 0)': 'základ: nula (y = 0)',
+  '3D map': '3D mapa',
+  'Click the map: UV spectrum at that time, wavelength for the chromatogram.': 'Klik do mapy: UV spektrum v daném čase a vlnová délka pro chromatogram.',
+  'Bruker NMR and Agilent .D data are folders: drag the whole folder here, or use Open folder.': 'Data Bruker NMR a Agilent .D jsou složky: přetáhněte sem celou složku, nebo použijte Otevřít složku.',
 };
 (window.SS.studioI18n.csPlural = window.SS.studioI18n.csPlural || {});
 Object.assign(window.SS.studioI18n.csPlural, {
