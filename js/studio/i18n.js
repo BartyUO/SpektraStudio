@@ -68,6 +68,7 @@
     shiftY: (p) => `Shift Y by ${p.d}`,
     resample: (p) => `Resampling (step ${p.step})`,
     despike: () => 'Spike removal',
+    phase: (p) => `Phase PH0 ${(+p.p0 || 0).toFixed(1)}°, PH1 ${(+p.p1 || 0).toFixed(1)}°`,
     atr: () => 'ATR correction (A·ν/1000)',
     peaks: (p) => `Peak search${p.shoulders ? ' with shoulders' : ''}${p.range ? ` ${f(p.range[0])}–${f(p.range[1])}` : ''}${p.level != null ? `, level ${p.level === 'auto' ? 'auto' : f(p.level) + ' %'}` : ''}`,
   };

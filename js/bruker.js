@@ -1,7 +1,7 @@
 /* Spektra – Bruker NMR (TopSpin / XWIN-NMR) reader.
    A Bruker dataset is a folder:  <name>/<expno>/acqus, fid (raw), pdata/<procno>/procs, 1r (processed real), title.
    1D processed spectra (pdata/N/1r) are read; a 1D experiment with only the raw fid is processed here (fromFid:
-   digital-filter removal, exponential window, zero filling, FFT, phase from procs or automatic); 2D (2rr) is reported.
+   digital-filter removal, exponential window, zero filling, FFT, automatic phase); 2D (2rr) is reported.
    Works on an abstract folder: { name, file(name) → File|null, dir(name) → folder|null, list() → [{name, kind}] },
    with adapters for the File System Access API (dirHandle) and drag & drop entries (webkitGetAsEntry). */
 (function () {
@@ -94,8 +94,7 @@
   }
 
   /** Spectrum from the raw 1D FID (no 1r in pdata). o: {acqus, procs?, fid: ArrayBuffer, title, expno, dataset, where}.
-      Uses GRPDLY (digital filter delay), LB and phases PHC0/PHC1 from procs when present (same convention as TopSpin);
-      without stored phases a zero-order phase is found automatically (largest positive absorption). */
+      Uses GRPDLY (digital filter delay) and LB from procs; the phase (zero and first order) is found automatically. */
   function fromFid(o) {
     const A = params(o.acqus || ''), P = o.procs ? params(o.procs) : {};
     const TD = +A.TD, SW = +A.SW, SFO1 = +A.SFO1, BF1 = +A.BF1 || SFO1;
@@ -127,19 +126,15 @@
       R[i] = re[src] * c - im[src] * s; I[i] = re[src] * s + im[src] * c;
     }
     const hasPh = Number.isFinite(+P.PHC0) && Number.isFinite(+P.PHC1) && (+P.PHC0 !== 0 || +P.PHC1 !== 0);
-    let phc0 = hasPh ? +P.PHC0 : 0; const phc1 = hasPh ? +P.PHC1 : 0;
-    const real = (p0) => { const y = new Float64Array(N); for (let i = 0; i < N; i++) { const ph = (p0 + phc1 * i / N) * Math.PI / 180; y[i] = R[i] * Math.cos(ph) - I[i] * Math.sin(ph); } return y; };
-    if (!hasPh) {
-      // automatic zero-order phase: the angle that puts the strongest signal into positive absorption
-      let k = 0; for (let i = 1; i < N; i++) if (R[i] * R[i] + I[i] * I[i] > R[k] * R[k] + I[k] * I[k]) k = i;
-      phc0 = -Math.atan2(I[k], R[k]) * 180 / Math.PI;
-    }
-    const yy = real(phc0);
     const SF = +P.SF || BF1;
     const offPpm = Number.isFinite(+P.OFFSET) && P.SF ? +P.OFFSET : (SFO1 - SF) / SF * 1e6 + SWH / SF / 2;
     const dppm = SWH / SF / N;
-    const x = new Float64Array(N), y = new Float64Array(N);
-    for (let i = 0; i < N; i++) { x[N - 1 - i] = offPpm - i * dppm; y[N - 1 - i] = yy[i]; }
+    const x = new Float64Array(N), yr = new Float64Array(N), yi = new Float64Array(N);
+    for (let i = 0; i < N; i++) { x[N - 1 - i] = offPpm - i * dppm; yr[N - 1 - i] = R[i]; yi[N - 1 - i] = I[i]; }
+    // automatic phase, zero and first order (the PHC0/PHC1 stored by TopSpin belong to its own processing chain
+    // and do not carry over reliably); fine-tune with the Phase step in Preparation
+    const ap = autoPhase(x, yr, yi);
+    const y = phaseApply(x, yr, yi, ap.p0, ap.p1, ap.pivot);
     const nuc = A.NUC1 || '';
     const title = (o.title || '').split(/\r?\n/).map((t) => t.trim()).filter(Boolean)[0] || '';
     const meta = { Nucleus: nuc, 'Frequency (MHz)': +(+BF1).toFixed(2) };
@@ -149,7 +144,7 @@
     if (A.TE) meta['Temperature (K)'] = A.TE;
     if (title) meta.Title = title;
     if (o.where) meta.Experiment = o.where;
-    meta.Processing = `FID → FT here: LB ${LB} Hz, ${N} points, phase ${hasPh ? 'from TopSpin (procs)' : 'automatic'}`;
+    meta.Processing = `FID → FT here: LB ${LB} Hz, ${N} points, automatic phase PH0 ${ap.p0}°, PH1 ${ap.p1}° (pivot ${ap.pivot} ppm)${hasPh ? `; TopSpin procs PHC0 ${+P.PHC0}, PHC1 ${+P.PHC1}` : ''}`;
     const base = o.dataset ? `${o.dataset} ${o.expno || ''}`.trim() : (o.expno || 'NMR');
     return SS.makeSpectrum({
       name: title && title.length <= 60 ? `${title} (${o.expno || ''}${nuc ? ' · ' + nucPretty(nuc) : ''})` : `${base}${nuc ? ' · ' + nucPretty(nuc) : ''}`,
@@ -157,6 +152,96 @@
       source: (o.where || base) + '/fid',
       acqTime: A.DATE ? A.DATE * 1000 : null,
     });
+  }
+
+  // ---------- phase correction (works on any real NMR spectrum: the imaginary part comes from the Hilbert transform) ----------
+  /** Imaginary part belonging to a real spectrum y (x ascending), by the Hilbert transform (FFT, zero-padded ×2). */
+  function hilbertImag(y) {
+    const n = y.length; let N = 1; while (N < 2 * n) N <<= 1;
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < n; i++) re[i] = y[i];
+    fft(re, im);
+    // analytic signal: keep positive frequencies (×2), drop negative ones
+    for (let k = 1; k < N / 2; k++) { re[k] *= 2; im[k] *= 2; }
+    for (let k = N / 2 + 1; k < N; k++) { re[k] = 0; im[k] = 0; }
+    // inverse FFT via conjugation
+    for (let k = 0; k < N; k++) im[k] = -im[k];
+    fft(re, im);
+    const out = new Float64Array(n); for (let i = 0; i < n; i++) out[i] = HSIGN * im[i] / N;
+    return out;
+  }
+  const HSIGN = 1; // with x ascending, so that y·cos φ − yi·sin φ turns the phase the same way as for FID data
+  /** Phase φ(x) = p0 + p1·(f(x) − f(pivot)) in degrees, f = fraction of the width from the left (high ppm) edge, as in TopSpin. */
+  function phaseApply(x, y, yi, p0, p1, pivot) {
+    const n = y.length, hi = Math.max(x[0], x[n - 1]), lo = Math.min(x[0], x[n - 1]), w = hi - lo || 1;
+    const fp = pivot == null ? 0 : (hi - pivot) / w, out = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const ph = (p0 + p1 * ((hi - x[i]) / w - fp)) * Math.PI / 180; out[i] = y[i] * Math.cos(ph) - yi[i] * Math.sin(ph); }
+    return out;
+  }
+  /** Automatic phase (zero and first order): minimum entropy of the derivative + penalty for negative signal
+      (ACME, Chen et al. 2002), judged on the sharp signals only, on a block-averaged copy (≤ 8k points),
+      so it stays fast. → { p0, p1, pivot } */
+  function autoPhase(x, y, yi, opt = {}) {
+    const n = y.length;
+    // copy at block size B: complex block means (keeps the phase), minus a broad background
+    // (e.g. the probe's fluoropolymer in 19F, a rolling baseline); subtracting a moving average is linear, so the phase is kept
+    const level = (B) => {
+      const m = Math.floor(n / B), xr = new Float64Array(m), R = new Float64Array(m), I = new Float64Array(m);
+      for (let j = 0; j < m; j++) { let a = 0, b = 0, c = 0; for (let k = j * B; k < (j + 1) * B; k++) { a += x[k]; b += y[k]; c += yi[k]; } xr[j] = a / B; R[j] = b / B; I[j] = c / B; }
+      if (opt.highpass !== false && m > 200) {
+        const W = Math.max(5, Math.round(m / 80)), cr = new Float64Array(m + 1), ci = new Float64Array(m + 1);
+        for (let j = 0; j < m; j++) { cr[j + 1] = cr[j] + R[j]; ci[j + 1] = ci[j] + I[j]; }
+        for (let j = 0; j < m; j++) { const a = Math.max(0, j - W), b = Math.min(m, j + W + 1); R[j] -= (cr[b] - cr[a]) / (b - a); I[j] -= (ci[b] - ci[a]) / (b - a); }
+      }
+      return { m, xr, R, I };
+    };
+    const C = level(Math.max(1, Math.ceil(n / 8192)));
+    // pivot = strongest signal (magnitude), so p1 changes the rest without moving it
+    let kmax = 0, mmax = 0; for (let j = 0; j < C.m; j++) { const v = C.R[j] * C.R[j] + C.I[j] * C.I[j]; if (v > mmax) { mmax = v; kmax = j; } }
+    const pivot = opt.pivot != null ? opt.pivot : C.xr[kmax];
+    const costOf = (L) => {
+      const { m, xr, R, I } = L;
+      let mm = 0; for (let j = 0; j < m; j++) mm = Math.max(mm, R[j] * R[j] + I[j] * I[j]);
+      const sc = 1 / Math.sqrt(mm || 1), hi = Math.max(xr[0], xr[m - 1]), lo = Math.min(xr[0], xr[m - 1]), w = hi - lo || 1, fp = (hi - pivot) / w;
+      const fr = Float64Array.from(xr, (v) => (hi - v) / w - fp), yy = new Float64Array(m);
+      return (p0, p1) => {
+        for (let j = 0; j < m; j++) { const ph = (p0 + p1 * fr[j]) * Math.PI / 180; yy[j] = (R[j] * Math.cos(ph) - I[j] * Math.sin(ph)) * sc; }
+        let sh = 0; for (let j = 1; j < m; j++) sh += Math.abs(yy[j] - yy[j - 1]);
+        let H = 0, pen = 0;
+        for (let j = 1; j < m; j++) { const q = Math.abs(yy[j] - yy[j - 1]) / (sh || 1); if (q > 0) H -= q * Math.log(q); }
+        for (let j = 0; j < m; j++) if (yy[j] < 0) pen += yy[j] * yy[j];
+        return H + 1000 * pen / m;
+      };
+    };
+    // Nelder–Mead in (p0, p1)
+    const nm = (cost, s0, d0, d1, iters) => {
+      let P = [s0, [s0[0] + d0, s0[1]], [s0[0], s0[1] + d1]].map((v) => ({ v, f: cost(v[0], v[1]) }));
+      const mid = (a, b) => { const v = [(a.v[0] + b.v[0]) / 2, (a.v[1] + b.v[1]) / 2]; return { v, f: cost(v[0], v[1]) }; };
+      for (let it = 0; it < iters; it++) {
+        P.sort((a, b) => a.f - b.f);
+        const c = [(P[0].v[0] + P[1].v[0]) / 2, (P[0].v[1] + P[1].v[1]) / 2], wv = P[2].v;
+        const at = (t) => { const v = [c[0] + t * (wv[0] - c[0]), c[1] + t * (wv[1] - c[1])]; return { v, f: cost(v[0], v[1]) }; };
+        const r = at(-1);
+        if (r.f < P[0].f) { const e = at(-2); P[2] = e.f < r.f ? e : r; } else if (r.f < P[1].f) P[2] = r;
+        else { const k = at(0.5); if (k.f < P[2].f) P[2] = k; else { P[1] = mid(P[0], P[1]); P[2] = mid(P[0], P[2]); } }
+        if (Math.abs(P[2].f - P[0].f) < 1e-10) break;
+      }
+      P.sort((a, b) => a.f - b.f); return P[0];
+    };
+    const coarse = costOf(C);
+    // starting zero-order phase: the one that makes the strongest point positive absorption
+    const z = -Math.atan2(C.I[kmax], C.R[kmax]) * 180 / Math.PI;
+    let best = null; for (const d of [0, 90, 180, 270]) for (const p1 of [0, -360, 360]) { const r = nm(coarse, [z + d, p1], 30, 60, 160); if (!best || r.f < best.f) best = r; }
+    const p0 = ((best.v[0] % 360) + 540) % 360 - 180;
+    return { p0: +p0.toFixed(1), p1: +best.v[1].toFixed(1), pivot: +pivot.toFixed(3) };
+  }
+
+  // phase as a recorded processing step (Preparation): recomputed from the original real spectrum each time
+  if (SS.macro && SS.macro.OPS && !SS.macro.OPS.phase) {
+    SS.macro.OPS.phase = {
+      label: (p) => `Fáze PH0 ${(+p.p0 || 0).toFixed(1)}°, PH1 ${(+p.p1 || 0).toFixed(1)}°`,
+      run: (q, p) => { const yi = hilbertImag(q.y); q.y = phaseApply(q.x, q.y, yi, +p.p0 || 0, +p.p1 || 0, p.pivot); q.sigma = null; },
+    };
   }
 
   // ---------- folder adapters ----------
@@ -249,5 +334,5 @@
     return { spectra, errors };
   }
 
-  SS.bruker = { params, processed, fromFid, fft, fromHandle, fromEntry, isExperiment, isDataset, readExperiment, readAny, nucPretty };
+  SS.bruker = { params, processed, fromFid, fft, hilbertImag, phaseApply, autoPhase, fromHandle, fromEntry, isExperiment, isDataset, readExperiment, readAny, nucPretty };
 })();

@@ -936,6 +936,16 @@ window.SS = window.SS || {};
   '3D map': '3D mapa',
   'Click the map: UV spectrum at that time, wavelength for the chromatogram.': 'Klik do mapy: UV spektrum v daném čase a vlnová délka pro chromatogram.',
   'Bruker NMR and Agilent .D data are folders: drag the whole folder here, or use Open folder.': 'Data Bruker NMR a Agilent .D jsou složky: přetáhněte sem celou složku, nebo použijte Otevřít složku.',
+  'Zero- and first-order phase correction (set automatically, then fine-tune)': 'Fázová korekce nultého a prvního řádu (nastaví se automaticky, pak doladíte)',
+  '+ Phase': '+ Fáze',
+  'Phase correction': 'Fázová korekce',
+  'PH0 turns all signals equally; PH1 grows with the distance from the pivot. Set PH0 on the pivot signal, then PH1 on a signal far from it.': 'PH0 otáčí všechny signály stejně; PH1 roste se vzdáleností od pivotu. Nejdřív PH0 na signálu v pivotu, pak PH1 na signálu daleko od něj.',
+  'Pivot': 'Pivot',
+  'Drag over a signal: its maximum becomes the pivot': 'Táhněte přes signál: jeho maximum bude pivot',
+  'Auto phase': 'Automatická fáze',
+  'Reset to 0': 'Vynulovat',
+  'Drag over the signal to use as the pivot': 'Táhněte přes signál, který má být pivotem',
+  'Phase pivot': 'Pivot fáze',
 };
 (window.SS.studioI18n.csPlural = window.SS.studioI18n.csPlural || {});
 Object.assign(window.SS.studioI18n.csPlural, {

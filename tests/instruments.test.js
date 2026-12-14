@@ -80,6 +80,18 @@ function dataMS(file, scans) {
     ok(s2 && s2.x.length === 2048 && Math.abs(apex(s2) - 7.26) < 0.02, 'Bruker float64 BE');
     ok(r.errors.length === 1 && /2D|2rr/i.test(r.errors[0]), 'Bruker: 2D gives a clear error');
 
+    // phase: dephase a synthetic spectrum (PH0 50°, PH1 −120°), auto phase must bring it back
+    {
+      const n = 8192, x = new Float64Array(n), y = new Float64Array(n);
+      for (let i = 0; i < n; i++) { x[i] = i / (n - 1) * 10; for (const [c, h] of [[1.2, 1], [3.4, 0.6], [7.26, 0.8], [8.9, 0.4]]) y[i] += h * 0.004 ** 2 / ((x[i] - c) ** 2 + 0.004 ** 2); }
+      const bad = B.phaseApply(x, y, B.hilbertImag(y), 50, -120, 5);
+      const ap = B.autoPhase(x, bad, B.hilbertImag(bad));
+      const fix = B.phaseApply(x, bad, B.hilbertImag(bad), ap.p0, ap.p1, ap.pivot);
+      let num = 0, da = 0, db = 0; for (let i = 0; i < n; i++) { num += fix[i] * y[i]; da += fix[i] ** 2; db += y[i] ** 2; }
+      const r = num / Math.sqrt(da * db), rb = (() => { let a = 0, b2 = 0; for (let i = 0; i < n; i++) { a += bad[i] * y[i]; b2 += bad[i] ** 2; } return a / Math.sqrt(b2 * db); })();
+      ok(r > 0.99 && rb < 0.8, `NMR phase: Hilbert + auto phase (0th and 1st order) restore a dephased spectrum (r ${rb.toFixed(2)} → ${r.toFixed(3)}; PH0 ${ap.p0}°, PH1 ${ap.p1}°)`);
+    }
+
     const scans = [];
     for (let i = 0; i < 300; i++) {
       const t = 2 + i * 0.01, g = Math.exp(-(((t - 3.5) / 0.03) ** 2));

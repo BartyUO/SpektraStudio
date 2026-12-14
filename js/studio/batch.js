@@ -22,7 +22,7 @@
   /** Kroky pro spektrum s podle postupu r. */
   function stepsFor(r, s) {
     if (!r.auto) return JSON.parse(JSON.stringify(r.steps));
-    const rank = { setUnits: 0, toY: 1, toX: 1, cut: 2, crop: 2, despike: 3, smooth: 4, baseline: 5, offset: 6, norm: 7, normBand: 7 };
+    const rank = { phase: -1, setUnits: 0, toY: 1, toX: 1, cut: 2, crop: 2, despike: 3, smooth: 4, baseline: 5, offset: 6, norm: 7, normBand: 7 };
     const o = s.original || s; // návrhy z původních dat
     return ST.suggestions(Object.assign({}, s, { x: o.x, y: o.y, xUnit: o.xUnit, yUnit: o.yUnit, steps: [], dismissed: [] })).filter((g) => !g.warn).map((g) => JSON.parse(JSON.stringify(g.step))).sort((p, q) => (rank[p.op] ?? 5) - (rank[q.op] ?? 5));
   }

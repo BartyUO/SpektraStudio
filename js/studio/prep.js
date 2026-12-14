@@ -9,7 +9,7 @@
   const $ = (id) => document.getElementById(id);
 
   // ======================= NÁVRHY =======================
-  const RANK = { setUnits: 0, toY: 1, toX: 1, cut: 2, crop: 2, despike: 3, smooth: 4, baseline: 5, offset: 6, norm: 7, normBand: 7 };
+  const RANK = { phase: -1, setUnits: 0, toY: 1, toX: 1, cut: 2, crop: 2, despike: 3, smooth: 4, baseline: 5, offset: 6, norm: 7, normBand: 7 };
   const CRYSTAL = [1900, 2400];
   const hasOp = (s, ops) => s.steps.some((q) => ops.includes(q.op) && !q.off);
   const allOps = (s, ops) => s.steps.some((q) => ops.includes(q.op));
@@ -261,7 +261,7 @@
     h += '</div>';
     const safe = sugs.filter((g) => !g.warn).length;
     if (safe) h += `<div class="row" style="margin-top:8px"><button class="primary" data-act="acceptAll">${__('Accept suggestions (')}${safe})</button>${multi ? `<button data-act="acceptAllSel" title="${__('Suggestions for each selected spectrum')}">${__('…for all')} ${sel.length}</button>` : ''}</div>`;
-    h += `<div class="add-row"><button data-add="cut">${__('+ Cut out')}</button><button data-add="baseline">+ Baseline</button><button data-add="norm">${__('+ Normalize')}</button><button data-add="despike">${__('+ Spikes')}</button><button data-add="more">${__('+ more…')}</button></div></div>`;
+    h += `<div class="add-row">${ST.isNMR(s) && SS.bruker && !s.steps.some((q) => q.op === 'phase') ? `<button data-add="phase" title="${__('Zero- and first-order phase correction (set automatically, then fine-tune)')}">${__('+ Phase')}</button>` : ''}<button data-add="cut">${__('+ Cut out')}</button><button data-add="baseline">+ Baseline</button><button data-add="norm">${__('+ Normalize')}</button><button data-add="despike">${__('+ Spikes')}</button><button data-add="more">${__('+ more…')}</button></div></div>`;
     h += `<div class="sec" id="stepSettings"></div>`;
     h += `<div class="sec"><h3>${__('Set')}</h3><div class="row">
       <button data-act="ready">${s.ready ? __('✓ Ready') : __('Mark as ready')}</button>
@@ -319,6 +319,10 @@
     if (kind === 'cut') {
       if (S.view !== 'detail') { S.view = 'detail'; ST.emit('view'); }
       return setTimeout(() => ST.prepChart && ST.prepChart.pickRange(__('Drag over the region to cut out'), (a, b) => ins({ op: 'cut', p: { a: Math.round(a), b: Math.round(b) } }, __('Cut-out'))), 30);
+    }
+    if (kind === 'phase') {
+      const o = s.original, ap = SS.bruker.autoPhase(o.x, o.y, SS.bruker.hilbertImag(o.y));
+      return ins({ op: 'phase', p: ap }, __('Phase correction'));
     }
     if (kind === 'baseline') return ins({ op: 'baseline', p: { method: 'adaptive', coarse: 15, coarseUnit: 'pct', offset: 0, above: 'auto', mode: 'subtract' } }, 'Baseline');
     if (kind === 'norm') return ins({ op: 'norm', p: { mode: 'max' } }, __('Normalization'));
@@ -431,6 +435,13 @@
       } else h += `<div class="hint">${__('Highest band = 1. In a series where one component changes (e.g. the ester), a reference band of the common backbone (e.g. styrene) is fairer.')}</div>`;
       h += `<div class="row" style="margin-top:8px"><button id="nSug">${__('Suggest a band that does not change in the set')}</button></div><div id="nSugOut"></div>`;
       if (band && ST.selected().length > 1) h += `<div class="row" style="margin-top:6px"><button id="nAll">${__('Same band on all')} ${ST.selected().length} ${__('selected#all')}</button></div>`;
+    } else if (q.op === 'phase') {
+      const n0 = (v) => (+v || 0).toFixed(1);
+      h += `<div class="hint">${__('PH0 turns all signals equally; PH1 grows with the distance from the pivot. Set PH0 on the pivot signal, then PH1 on a signal far from it.')}</div>
+        <div class="field"><label>PH0 <b><input type="number" id="phP0n" value="${n0(p.p0)}" step="0.5" style="width:70px">°</b></label><input type="range" id="phP0" min="-180" max="180" step="0.5" value="${+p.p0 || 0}"></div>
+        <div class="field"><label>PH1 <b><input type="number" id="phP1n" value="${n0(p.p1)}" step="1" style="width:70px">°</b></label><input type="range" id="phP1" min="${Math.min(-720, Math.floor((+p.p1 || 0) - 360))}" max="${Math.max(720, Math.ceil((+p.p1 || 0) + 360))}" step="1" value="${+p.p1 || 0}"></div>
+        <div class="row"><span class="hint">${__('Pivot')}</span> <b>${fmt(+p.pivot || 0, 2)} ppm</b> <button id="phPiv" title="${__('Drag over a signal: its maximum becomes the pivot')}">${__('select in chart')}</button></div>
+        <div class="row" style="margin-top:6px"><button id="phAuto">${__('Auto phase')}</button><button id="phZero">${__('Reset to 0')}</button></div>`;
     } else if (q.op === 'despike') {
       h += `<div class="hint">${__('Sharp single-point spikes (cosmic rays) are replaced by a line between neighbouring points.')}</div>`;
     } else if (q.op === 'smooth') {
@@ -479,6 +490,30 @@
         $('nSugOut').innerHTML = `<div class="note ok">${__('Least changing (')}${specs.length} ${ST.tn(specs.length, 'spectrum', 'spectra')}):</div>` + r.map((b, k) => `<div class="row" style="margin:3px 0"><button data-b="${k}">${Math.round(b.x)} cm⁻¹ (${Math.round(b.a)}–${Math.round(b.b)})</button><span class="hint">${__('spread')} ${Math.round(b.score * 100)} %</span></div>`).join('');
         $('nSugOut').querySelectorAll('[data-b]').forEach((bt) => bt.addEventListener('click', () => { const b = r[+bt.dataset.b]; setBand(b.a, b.b, specs); ST.status(`${__('Normalization to band')} ${Math.round(b.x)} ${__('cm⁻¹ applied to')} ${specs.length} ${ST.tn(specs.length, 'spectrum', 'spectra')}.`); }));
       });
+    }
+    if (q.op === 'phase') {
+      const wrap = (v) => ((v + 540) % 360) - 180;
+      const bind = (id, key, norm) => {
+        const sl = $(id), nb = $(id + 'n');
+        sl.addEventListener('input', () => { nb.value = (+sl.value).toFixed(1); live(s, i, (pp) => { pp[key] = +sl.value; }); });
+        sl.addEventListener('change', () => { liveUndo = false; ST.emit('panel'); });
+        nb.addEventListener('change', () => { const v = norm(+nb.value || 0); ST.changeSteps([s], __('Phase correction'), (st) => { st[i].p[key] = v; }); });
+      };
+      bind('phP0', 'p0', wrap); bind('phP1', 'p1', (v) => v);
+      $('phAuto').addEventListener('click', () => {
+        const t = ST.stateAt(s, i), ap = SS.bruker.autoPhase(t.x, t.y, SS.bruker.hilbertImag(t.y), { pivot: p.pivot });
+        ST.changeSteps([s], __('Auto phase'), (st) => { st[i].p = ap; });
+      });
+      $('phZero').addEventListener('click', () => ST.changeSteps([s], __('Phase correction'), (st) => { st[i].p = { p0: 0, p1: 0, pivot: p.pivot }; }));
+      $('phPiv').addEventListener('click', () => { if (S.view !== 'detail') { S.view = 'detail'; ST.emit('view'); } setTimeout(() => ST.prepChart.pickRange(__('Drag over the signal to use as the pivot'), (a, b) => {
+        // the pivot only moves the reference point; PH0 is recomputed so the spectrum stays the same
+        const lo = Math.min(a, b), hi = Math.max(a, b); let k = -1;
+        for (let j = 0; j < s.x.length; j++) if (s.x[j] >= lo && s.x[j] <= hi && (k < 0 || Math.abs(s.y[j]) > Math.abs(s.y[k]))) k = j;
+        if (k < 0) return;
+        const xs = s.x, xmax = Math.max(xs[0], xs[xs.length - 1]), w = Math.abs(xs[xs.length - 1] - xs[0]) || 1, nv = +xs[k].toFixed(3);
+        const p0 = wrap((+p.p0 || 0) + (+p.p1 || 0) * ((xmax - nv) / w - (xmax - (+p.pivot || 0)) / w));
+        ST.changeSteps([s], __('Phase pivot'), (st) => { st[i].p = { p0: +p0.toFixed(1), p1: +p.p1 || 0, pivot: nv }; });
+      }), 30); });
     }
     if (q.op === 'smooth') {
       $('smW').addEventListener('input', (e) => { $('smWv').textContent = e.target.value + ' b.'; live(s, i, (pp) => { pp.w = +e.target.value; }); });
