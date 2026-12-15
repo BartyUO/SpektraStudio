@@ -134,6 +134,28 @@
     } else ST.loadFiles(e.dataTransfer.files);
   });
 
+  // ---------- panel widths: drag the edge of the spectrum list / the right panel (kept in the browser) ----------
+  (function resizers() {
+    const shell = document.querySelector('.shell'); if (!shell) return;
+    const KEY = 'spektraStudio.panes', saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
+    const apply = (k, v) => shell.style.setProperty(k, v + 'px');
+    if (saved.left) apply('--leftw', saved.left); if (saved.right) apply('--rightw', saved.right);
+    for (const [id, k, sign, lo, hi] of [['left', '--leftw', 1, 170, 620], ['right', '--rightw', -1, 260, 640]]) {
+      const pane = document.getElementById(id); if (!pane) continue;
+      const h = document.createElement('div'); h.className = 'pane-resize'; h.title = ST.t('Drag to resize, double-click = default width'); pane.appendChild(h);
+      h.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('on');
+        const x0 = e.clientX, w0 = pane.getBoundingClientRect().width;
+        const move = (ev) => { const w = Math.round(Math.max(lo, Math.min(hi, w0 + sign * (ev.clientX - x0)))); apply(k, w); saved[id] = w; window.dispatchEvent(new Event('resize')); };
+        const up = () => { h.classList.remove('on'); h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (err) { /* private mode */ } };
+        h.addEventListener('pointermove', move); h.addEventListener('pointerup', up);
+      });
+      // the panel content is re-rendered with innerHTML: put the handle back each time
+      new MutationObserver(() => { if (h.parentNode !== pane) pane.appendChild(h); }).observe(pane, { childList: true });
+      h.addEventListener('dblclick', () => { shell.style.removeProperty(k); delete saved[id]; try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (err) { /* */ } window.dispatchEvent(new Event('resize')); });
+    }
+  })();
+
   // ---------- klávesy ----------
   const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
   document.addEventListener('keydown', (e) => {

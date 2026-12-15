@@ -141,7 +141,7 @@
     const r = await resolve(it.path);
     let list;
     if (it.kind === 'NMR') list = await SS.bruker.readExperiment(SS.bruker.fromHandle(await r.parent.getDirectoryHandle(r.name)), { dataset: r.parentName });
-    else if (it.kind === 'GC-MS') { const g = await SS.agilent.readFolder(SS.bruker.fromHandle(await r.parent.getDirectoryHandle(r.name))); ST.msData.set(g.spectrum.id, g); list = [g.spectrum]; } else {
+    else if (it.kind === 'GC-MS') { const g = await SS.agilent.readFolderAll(SS.bruker.fromHandle(await r.parent.getDirectoryHandle(r.name))); g.ms.forEach((v, k) => ST.msData.set(k, v)); list = g.spectra; } else {
       const f = await (await r.parent.getFileHandle(r.name)).getFile();
       list = await IO.loadBuffer(f.name, await f.arrayBuffer()); if (!Array.isArray(list)) list = [];
     }

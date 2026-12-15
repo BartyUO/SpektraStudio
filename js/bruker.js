@@ -204,8 +204,16 @@
       let mm = 0; for (let j = 0; j < m; j++) mm = Math.max(mm, R[j] * R[j] + I[j] * I[j]);
       const sc = 1 / Math.sqrt(mm || 1), hi = Math.max(xr[0], xr[m - 1]), lo = Math.min(xr[0], xr[m - 1]), w = hi - lo || 1, fp = (hi - pivot) / w;
       const fr = Float64Array.from(xr, (v) => (hi - v) / w - fp), yy = new Float64Array(m);
+      const f0 = fr[0], df = m > 1 ? (fr[m - 1] - fr[0]) / (m - 1) : 0, D2R = Math.PI / 180;
       return (p0, p1) => {
-        for (let j = 0; j < m; j++) { const ph = (p0 + p1 * fr[j]) * Math.PI / 180; yy[j] = (R[j] * Math.cos(ph) - I[j] * Math.sin(ph)) * sc; }
+        // phase is linear in j: rotate by complex multiplication instead of cos/sin at every point
+        const a = (p0 + p1 * f0) * D2R, b = p1 * df * D2R, cb = Math.cos(b), sb = Math.sin(b);
+        let c = Math.cos(a), sn = Math.sin(a);
+        for (let j = 0; j < m; j++) {
+          yy[j] = (R[j] * c - I[j] * sn) * sc;
+          const t = c * cb - sn * sb; sn = sn * cb + c * sb; c = t;
+          if ((j & 1023) === 1023) { const q = 1 / Math.hypot(c, sn); c *= q; sn *= q; }
+        }
         let sh = 0; for (let j = 1; j < m; j++) sh += Math.abs(yy[j] - yy[j - 1]);
         let H = 0, pen = 0;
         for (let j = 1; j < m; j++) { const q = Math.abs(yy[j] - yy[j - 1]) / (sh || 1); if (q > 0) H -= q * Math.log(q); }
@@ -276,11 +284,48 @@
   /** Is the folder one Bruker experiment (has acqus + pdata or fid/ser)? */
   async function isExperiment(d) {
     const l = await d.list(); const names = new Set(l.map((e) => e.name));
-    return names.has('acqus') && (names.has('pdata') || names.has('fid') || names.has('ser'));
+    if (names.has('acqus')) return names.has('pdata') || names.has('fid') || names.has('ser');
+    // ParaVision (MRI/MRS): method + acqp; only 1D spectroscopic scans count, images are left out
+    return names.has('method') && names.has('acqp') && names.has('pdata') && !!(await pvVisu(d));
+  }
+  /** ParaVision: visu_pars of pdata/1 when it is a 1D spectrum, else null. */
+  async function pvVisu(d) {
+    try {
+      const p = await d.dir('pdata'), p1 = p && await p.dir('1'), f = p1 && await p1.file('visu_pars'); if (!f) return null;
+      const v = params(await f.text());
+      const dim = +v.VisuCoreDim, desc = [].concat(v.VisuCoreDimDesc || []).join(' ');
+      return dim === 1 && /spectroscopic/i.test(desc) ? { v, p1 } : null;
+    } catch (e) { return null; }
+  }
+  /** ParaVision 1D spectrum (MRS, e.g. 31P single pulse): pdata/1/2dseq (VisuCoreWordType, slope/offset, byte order),
+      axis from VisuCoreExtent (ppm width) around the working frequency (PVM_FrqWorkPpm + PVM_SpecOffsetppm). */
+  async function readPV(d, opt = {}) {
+    const pv = await pvVisu(d); if (!pv) throw new Error('Bruker ParaVision: not a 1D spectrum (image data are not read).');
+    const v = pv.v, mf = await d.file('method'), M = mf ? params(await mf.text()) : {};
+    const sq = await pv.p1.file('2dseq'); if (!sq) throw new Error('Bruker ParaVision: 2dseq missing.');
+    const buf = await sq.arrayBuffer(), dv = new DataView(buf);
+    const n = +[].concat(v.VisuCoreSize)[0], le = !/big/i.test(v.VisuCoreByteOrder || ''), wt = String(v.VisuCoreWordType || '_16BIT_SGN_INT');
+    const bytes = /32BIT/.test(wt) ? 4 : /8BIT/.test(wt) ? 1 : 2;
+    const get = (i) => (/FLOAT/.test(wt) ? dv.getFloat32(i * 4, le) : bytes === 4 ? dv.getInt32(i * 4, le) : bytes === 1 ? dv.getUint8(i) : /UNSGN/.test(wt) ? dv.getUint16(i * 2, le) : dv.getInt16(i * 2, le));
+    const slope = +[].concat(v.VisuCoreDataSlope || [1])[0] || 1, offs = +[].concat(v.VisuCoreDataOffs || [0])[0] || 0;
+    const m = Math.min(n, Math.floor(buf.byteLength / bytes)); if (!(m > 8)) throw new Error('Bruker ParaVision: 2dseq is empty.');
+    const sw = +[].concat(v.VisuCoreExtent)[0], c0 = (+[].concat(M.PVM_FrqWorkPpm || [0])[0] || 0) + (+M.PVM_SpecOffsetppm || 0);
+    const x = new Float64Array(m), y = new Float64Array(m);
+    for (let i = 0; i < m; i++) { x[m - 1 - i] = c0 + sw / 2 - sw * i / m; y[m - 1 - i] = get(i) * slope + offs; }
+    const nuc = String([].concat(v.VisuAcqImagedNucleus || M.PVM_Nucleus1 || [''])[0]).replace(/[<>]/g, '');
+    const date = String(v.VisuAcqDate || '').replace(/[<>]/g, ''), tm = date.match(/T(\d\d:\d\d)/);
+    const meta = { Technique: 'NMR (MRS)', Nucleus: nuc, 'Frequency (MHz)': +(+(v.VisuAcqImagingFrequency || [].concat(M.PVM_FrqWork || [0])[0])).toFixed(2), Instrument: 'Bruker ParaVision', Method: String(M.Method || '').replace(/^.*:/, ''), Protocol: String([].concat(v.VisuAcquisitionProtocol || [''])[0]).replace(/[<>]/g, ''), Data: /MAGNITUDE/i.test([].concat(v.VisuCoreFrameType || []).join(' ')) ? 'magnitude spectrum' : 'real spectrum' };
+    if (M.PVM_NAverages) meta.Scans = M.PVM_NAverages;
+    if (date) meta.Acquired = date.replace('T', ' ').replace(/,\d+/, '');
+    const base = opt.dataset ? `${opt.dataset} ${d.name}` : d.name;
+    const s = SS.makeSpectrum({ name: `${d.name} · ${nucPretty(nuc)}${tm ? ' · ' + tm[1] : ''}`, x, y, xUnit: 'ppm', yUnit: 'au', meta, source: base + '/pdata/1/2dseq', acqTime: date ? Date.parse(date.replace(/,(\d+)/, '.$1').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')) || null : null });
+    s.srcFile = { name: d.name + '/', size: sq.size, mod: sq.lastModified, idx: 0, bruker: true, pv: true };
+    if (opt.dataset) s.sample = { name: opt.dataset };
+    return [s];
   }
   /** Is the folder a dataset (its subfolders are experiments)? Checks a few subfolders only. */
   async function isDataset(d) {
-    const subs = (await d.list()).filter((e) => e.kind === 'directory' && /^\d+$/.test(e.name)).slice(0, 3);
+    const subs = (await d.list()).filter((e) => e.kind === 'directory' && /^\d+$/.test(e.name)).slice(0, 6);
     for (const s of subs) { const sd = await d.dir(s.name); if (sd && await isExperiment(sd)) return true; }
     return false;
   }
@@ -288,6 +333,7 @@
   /** Read one experiment folder → [spectrum] (first processed 1D procno). opt: {dataset} name for labels. */
   async function readExperiment(d, opt = {}) {
     const acqusF = await d.file('acqus');
+    if (!acqusF && await d.file('method')) return readPV(d, opt);
     const acqus = acqusF ? await acqusF.text() : '';
     const pdata = await d.dir('pdata');
     const procnos = pdata ? (await pdata.list()).filter((e) => e.kind === 'directory' && /^\d+$/.test(e.name)).map((e) => e.name).sort((a, b) => a - b) : [];
@@ -334,5 +380,5 @@
     return { spectra, errors };
   }
 
-  SS.bruker = { params, processed, fromFid, fft, hilbertImag, phaseApply, autoPhase, fromHandle, fromEntry, isExperiment, isDataset, readExperiment, readAny, nucPretty };
+  SS.bruker = { params, processed, fromFid, fft, hilbertImag, phaseApply, autoPhase, fromHandle, fromEntry, isExperiment, isDataset, readExperiment, readPV, readAny, nucPretty };
 })();

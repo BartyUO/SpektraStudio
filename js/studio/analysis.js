@@ -70,12 +70,15 @@
   const tolOf = (list) => { const u = xUnitOf(list); return A.tolBy && A.tolBy[u] != null ? A.tolBy[u] : B.defaultTol(u); }; // per x unit (12 cm⁻¹ ≠ 12 min)
 
   // ---------- pásy k diskusi ----------
-  const discAt = (x, tol) => S.discuss.find((d) => Math.abs(d.x - x) <= tol);
+  // discussion bands belong to an x unit: bands marked in IR (cm⁻¹) do not show up on chromatograms (min) and back
+  const discU = () => xUnitOf(specsOf());
+  const discVis = () => { const u = discU(); return S.discuss.filter((d) => (d.u || 'cm-1') === u); };
+  const discAt = (x, tol) => discVis().find((d) => Math.abs(d.x - x) <= tol);
   function toggleDiscuss(x, note) {
     const tol = Math.max(ST.minTol(xUnitOf(specsOf())), tolOf(specsOf()) / 2); const d = discAt(x, tol);
     ST.pushUndo(d ? __('Remove band from discussion') : __('Add band to discussion'));
     if (d) S.discuss = S.discuss.filter((q) => q !== d);
-    else { S.discuss.push({ id: SS.uid(), x: Math.round(x * 1000) / 1000, label: ST.fmt(x, ST.xDec(xUnitOf(specsOf()))), note: note || '' }); S.discuss.sort((p, q) => q.x - p.x); }
+    else { S.discuss.push({ id: SS.uid(), u: discU(), x: Math.round(x * 1000) / 1000, label: ST.fmt(x, ST.xDec(xUnitOf(specsOf()))), note: note || '' }); S.discuss.sort((p, q) => q.x - p.x); }
     ST.emit('analysis');
   }
   ST.toggleDiscuss = toggleDiscuss;
@@ -86,7 +89,7 @@
     let span = 0; for (const s of list) { const [a, b] = M.minmax(s.y); if (b - a > span) span = b - a; }
     return list.map((s, i) => (list.length - 1 - i) * span * 0.75);
   }
-  const discMarks = () => S.discuss.map((d) => ({ x: d.x, color: '#b7791f', label: d.label, strong: true, alpha: 0.7 }));
+  const discMarks = () => discVis().map((d) => ({ x: d.x, color: '#b7791f', label: d.label, strong: true, alpha: 0.7 }));
 
   function drawCompare(reset) {
     const list = specsOf(); const off = offsets(list);
@@ -313,9 +316,9 @@
     bindDisc(el);
   }
   function discSection() {
-    let h = `<div class="sec"><h3>${__('Bands for discussion')}<span class="sp"></span><span class="hint" style="text-transform:none;letter-spacing:0">${S.discuss.length || ''}</span></h3>`;
-    if (!S.discuss.length) h += `<p class="hint">${__('Star in the table or key')} <b>D</b> ${__('over a band. In Figure they become labels.')}</p>`;
-    else h += S.discuss.map((d) => `<div class="disc-item" data-id="${d.id}"><input data-f="label" value="${esc(d.label)}" title="${__('Label')} (${__('position')} ${fmt(d.x, 1)})"><input data-f="note" value="${esc(d.note || '')}" placeholder="${__('assignment, e.g. ν(C=O)')}"><button class="ghost icon sm asg${d.atoms && d.atoms.length ? ' on' : ''}" data-asg="${d.id}" title="${d.atoms && d.atoms.length ? __('Assigned to ') + d.atoms.length + __(' atoms – edit') : __('Assign to atoms in the structure (suggestions by group)')}">⚛${d.atoms && d.atoms.length ? d.atoms.length : ''}</button><button class="ghost icon sm" data-del="${d.id}" title="${__('Remove')}">✕</button></div>`).join('')
+    let h = `<div class="sec"><h3>${__('Bands for discussion')}<span class="sp"></span><span class="hint" style="text-transform:none;letter-spacing:0">${discVis().length || ''}</span></h3>`;
+    if (!discVis().length) h += `<p class="hint">${__('Star in the table or key')} <b>D</b> ${__('over a band. In Figure they become labels.')}</p>`;
+    else h += discVis().map((d) => `<div class="disc-item" data-id="${d.id}"><input data-f="label" value="${esc(d.label)}" title="${__('Label')} (${__('position')} ${fmt(d.x, 1)})"><input data-f="note" value="${esc(d.note || '')}" placeholder="${__('assignment, e.g. ν(C=O)')}"><button class="ghost icon sm asg${d.atoms && d.atoms.length ? ' on' : ''}" data-asg="${d.id}" title="${d.atoms && d.atoms.length ? __('Assigned to ') + d.atoms.length + __(' atoms – edit') : __('Assign to atoms in the structure (suggestions by group)')}">⚛${d.atoms && d.atoms.length ? d.atoms.length : ''}</button><button class="ghost icon sm" data-del="${d.id}" title="${__('Remove')}">✕</button></div>`).join('')
       + `<div class="row" style="margin-top:6px"><button id="discCopy">${__('Copy table')}</button></div>`;
     return h + '</div>';
   }
@@ -331,7 +334,7 @@
     const cp = $('discCopy'); if (cp) cp.addEventListener('click', () => {
       const list = specsOf(); const tol = tolOf(list);
       const head = [__('Band'), __('Label'), __('Assignment')].concat(list.map((s) => s.name)).join('\t');
-      const lines = S.discuss.map((d) => [fmt(d.x, 1), d.label, d.note || ''].concat(list.map((s) => { const p = peaksOf(s).reduce((b, q) => (Math.abs(q.x - d.x) < (b ? Math.abs(b.x - d.x) : tol + 1e-9) ? q : b), null); return p ? fmt(p.x, 1) : ''; })).join('\t'));
+      const lines = discVis().map((d) => [fmt(d.x, 1), d.label, d.note || ''].concat(list.map((s) => { const p = peaksOf(s).reduce((b, q) => (Math.abs(q.x - d.x) < (b ? Math.abs(b.x - d.x) : tol + 1e-9) ? q : b), null); return p ? fmt(p.x, 1) : ''; })).join('\t'));
       navigator.clipboard.writeText([head].concat(lines).join('\n')).then(() => ST.toast(__('Table copied – paste into Word or Excel.'), 'ok'));
     });
   }
@@ -380,7 +383,7 @@
     const amide = d.range && B.isAmideRegion(d.range[0], d.range[1]);
     let h = `<div class="sec"><h3>${__('1 · Region')}</h3>
       <div class="field"><select id="dcS" style="width:100%">${specsOf().map((q) => `<option value="${q.id}" ${q.id === s.id ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select></div>
-      <div class="row"><input type="number" id="dcA" value="${d.range ? Math.round(d.range[0]) : ''}" style="width:70px" placeholder="od"> – <input type="number" id="dcB" value="${d.range ? Math.round(d.range[1]) : ''}" style="width:70px" placeholder="${__('to')}"><button id="dcPick">${__('select in chart')}</button></div>
+      <div class="row"><input type="number" id="dcA" value="${d.range ? Math.round(d.range[0]) : ''}" style="width:70px" placeholder="${__('from')}"> – <input type="number" id="dcB" value="${d.range ? Math.round(d.range[1]) : ''}" style="width:70px" placeholder="${__('to')}"><button id="dcPick">${__('select in chart')}</button></div>
       ${isIR ? '<div class="row" style="margin-top:6px"><button class="ghost sm" data-pr="1600,1700">' + __('amide I') + '</button><button class="ghost sm" data-pr="1500,1580">' + __('amide II') + '</button><button class="ghost sm" data-pr="1680,1800">C=O</button><button class="ghost sm" data-pr="2800,3020">C–H</button></div>' : ''}
     </div>`;
     if (d.range) {
@@ -441,7 +444,7 @@
     if ($('dcCopy')) $('dcCopy').addEventListener('click', () => navigator.clipboard.writeText(fitTSV(r, s.name)).then(() => ST.toast(__('Table copied.'), 'ok')));
     if ($('dcDisc')) $('dcDisc').addEventListener('click', () => {
       ST.pushUndo(__('Fit positions to discussion'));
-      for (const p of r.peaks) { const c = p.vals.c; if (!discAt(c, 2)) S.discuss.push({ id: SS.uid(), x: Math.round(c * 10) / 10, label: String(Math.round(c)), note: amideNote(c) }); }
+      for (const p of r.peaks) { const c = p.vals.c; if (!discAt(c, 2)) S.discuss.push({ id: SS.uid(), u: discU(), x: Math.round(c * 10) / 10, label: String(Math.round(c)), note: amideNote(c) }); }
       S.discuss.sort((p, q) => q.x - p.x); ST.emit('analysis');
     });
     if ($('dcAll')) $('dcAll').addEventListener('click', () => fitAll(r));

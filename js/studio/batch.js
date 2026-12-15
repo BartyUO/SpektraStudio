@@ -7,7 +7,7 @@
   const S = ST.state, esc = ST.esc;
   const $ = (id) => document.getElementById(id);
   const safe = (t) => String(t || 'spektrum').replace(/[^\w\-.]+/g, '_').replace(/^_+|_+$/g, '') || 'spektrum';
-  const SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|afe[678])$|\.result\.(xml|spectrum)$/i;
+  const SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|gcd|afe[678])$|\.result\.(xml|spectrum)$/i;
 
   /** Postupy k výběru: aktivní spektrum, předvolby, automatické návrhy. */
   const kr = (n) => `${n} ${ST.tn(n, 'step', 'steps')}`;

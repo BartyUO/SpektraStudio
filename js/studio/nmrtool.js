@@ -129,7 +129,8 @@
       h += '</div>';
     } else {
       const pk = peaks13(s);
-      h += `<div class="sec"><h3>${__('Peaks')}</h3><div class="row" style="gap:4px"><button id="nmPkAuto">${__('Detect again')}</button><span class="hint">${pk.length} ${__('peaks · click in the chart adds / removes')}</span></div></div>`;
+      h += `<div class="sec"><h3>${__('Peaks')}</h3><div class="row" style="gap:4px"><button id="nmPkAuto">${__('Detect again')}</button>${pk.length ? `<button id="nmPkClr">${__('Clear')}</button>` : ''}<span class="hint">${pk.length} ${__('peaks · click in the chart adds / removes')}</span></div>
+        ${pk.length ? `<div class="pk-chips">${pk.map((v, k) => `<span>${fmt(v, 2)}<button class="ghost sm" data-pk="${k}" title="${__('Remove peak')}">×</button></span>`).join('')}</div>` : `<p class="hint">${__('No peaks above the noise.')}</p>`}</div>`;
     }
     const t = ST.nmrText(s);
     h += `<div class="sec"><h3>${__('Characterization text')}</h3><div id="nmText" class="char-text" contenteditable="true">${t.html}</div>
@@ -147,7 +148,7 @@
       $('nmAuto').addEventListener('click', () => {
         const regs = N.autoRegions(s.x, s.y, mhz);
         change(s, __('Find signals'), (dd) => { dd.signals = regs.map((r) => ({ a: r.a, b: r.b })); dd.ref = null; });
-        NT.sel = -1; ST.status(`${regs.length} ${__('signals found')}.`); redraw();
+        NT.sel = -1; if (!regs.length) ST.toast(__('No signals above the noise – the spectrum contains only the baseline.'), 'info'); else ST.status(`${regs.length} ${__('signals found')}.`); redraw();
       });
       $('nmAdd').addEventListener('click', () => ctx.main.pickRange(__('Drag over the signal'), (a, b) => {
         change(s, __('Integral'), (dd) => { dd.signals.push({ a: Math.min(a, b), b: Math.max(a, b) }); dd.signals.sort((p, q) => q.a - p.a); });
@@ -172,6 +173,8 @@
       }));
     } else {
       $('nmPkAuto').addEventListener('click', () => { change(s, __('13C peak list'), (dd) => { dd.peaks = null; }); redraw(); });
+      if ($('nmPkClr')) $('nmPkClr').addEventListener('click', () => { change(s, __('13C peak list'), (dd) => { dd.peaks = []; }); redraw(); });
+      el.querySelectorAll('[data-pk]').forEach((b) => b.addEventListener('click', () => { const list = peaks13(s).slice(); list.splice(+b.dataset.pk, 1); change(s, __('13C peak list'), (dd) => { dd.peaks = list; }); redraw(); }));
     }
     $('nmCopy').addEventListener('click', () => ST.copyRich($('nmText').innerHTML, $('nmText').innerText));
   }

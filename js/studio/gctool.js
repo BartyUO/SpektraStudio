@@ -53,7 +53,7 @@
     const r = ST.msData && ST.msData.get(s.id);
     const peaks = r ? ST.msLib.mainPeaks(s, r) : [];
     const m = s.meta || {};
-    let h = `<div class="sec"><h3>${esc(s.name)}</h3><div class="kv">${['Sample', 'Acquired', 'Method', 'Scans'].filter((k) => m[k] != null).map((k) => `<span>${__(k)}</span><span>${esc(m[k])}</span>`).join('')}</div></div>`;
+    let h = `<div class="sec"><h3>${esc(s.name)}</h3><div class="kv">${[['Sample', __('Sample')], ['Acquired', __('Acquired')], ['Method', __('Method')], ['Scans', __('Scans')]].filter(([k]) => m[k] != null).map(([k, lb]) => `<span>${lb}</span><span>${esc(m[k])}</span>`).join('')}</div></div>`;
     h += `<div class="sec"><h3>${__('Peaks')}</h3>${peaks.length ? `<table class="ftable gcp"><thead><tr><th>t (min)</th><th>${r && r.peaks && r.peaks.length ? __('area %') : __('height')}</th></tr></thead><tbody>${peaks.map((p) => `<tr data-t="${p.t}" class="${G.t != null && Math.abs(p.t - G.t) < 0.005 ? 'sel' : ''}"><td>${fmt(p.t, 3)}</td><td>${p.pct != null ? fmt(p.pct, 1) : fmt(p.h, 0)}</td></tr>`).join('')}</tbody></table>` : `<p class="hint">${r ? __('No peaks found.') : __('Loading MS data…')}</p>`}
       <p class="hint">${__('Peaks: from the ChemStation integration (RESULTS.CSV) when present, otherwise the largest maxima of the TIC. Identify compounds by comparing with a library (NIST).')}</p></div>`;
     h += `<div class="sec"><h3>${__('Mass spectrum')}</h3><label class="chk"><input type="checkbox" id="gcBg" ${G.bg ? 'checked' : ''}> ${__('subtract background (scans before the peak)')}</label>

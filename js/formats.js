@@ -16,6 +16,9 @@
   SS.units.x.mL = SS.units.x.mL || { cs: 'Objem (mL)', en: 'Volume (mL)', short: 'mL', reverse: false };
   SS.units.y.mAU = SS.units.y.mAU || { cs: 'Absorbance (mAU)', en: 'Absorbance (mAU)' };
   SS.units.y.V = SS.units.y.V || { cs: 'Signál (V)', en: 'Signal (V)' };
+  SS.units.y.mV = SS.units.y.mV || { cs: 'Signál (mV)', en: 'Signal (mV)' };
+  SS.units.y.MPa = SS.units.y.MPa || { cs: 'Tlak (MPa)', en: 'Pressure (MPa)' };
+  SS.units.y.pctB = SS.units.y.pctB || { cs: 'Podíl B (%)', en: 'Solvent B (%)' };
 
   const ascii = (u8, a, b) => { let s = ''; for (let i = a; i < b; i++) s += String.fromCharCode(u8[i]); return s; };
   const base = (name) => String(name || '').replace(/^.*[\\/]/, '');
@@ -163,7 +166,7 @@
         const L = dv.getInt16(p, true); p += 2; const end = p + L; let acc = 0;
         while (p < end && k < nw) {
           const b = raw[p], h = b >> 4;
-          if (b === 0x82) { p++; continue; }
+          if (b === 0x82 || b === 0x81) { p++; continue; } // separator bytes
           const m = (h >> 1) + 1; let v = b & 15;
           for (let i = 1; i < m; i++) v = v * 256 + raw[p + i];
           if (h & 1) v -= Math.pow(2, 8 * m - 4);
@@ -175,10 +178,85 @@
     }
     return rows;
   }
+  // ---------- Shimadzu LabSolutions 2D channels (.lcd other detectors, pump pressure; .gcd GC) ----------
+  /** Channel list from "LSS Raw Data/2D Data Item": [{ dt (52 chromatogram, 48 status log, 18 GC), cn, rate (ms), cf, dsid, units }] */
+  function lssItems(c) {
+    const raw = c.read('LSS Raw Data/2D Data Item'); if (!raw) return [];
+    const t = ascii(raw, 0, raw.length), hexd = (h) => { if (!h || h.length !== 16) return NaN; const b = new Uint8Array(8); for (let i = 0; i < 8; i++) b[i] = parseInt(h.substr(2 * i, 2), 16); return new DataView(b.buffer).getFloat64(0, true); };
+    return Array.from(t.matchAll(/<DII\b[\s\S]*?<\/DII>/g), (m) => {
+      const g = (tag) => { const r = m[0].match(new RegExp(`<${tag}>([^<]*)</${tag}>`)); return r ? r[1] : ''; };
+      return { dt: +g('DT'), cn: +g('CN'), rate: +g('Rate'), cf: hexd(g('CF')), dsid: g('DSID'), units: Array.from(m[0].matchAll(/<Unit>([^<]*)<\/Unit>/g), (u) => u[1]) };
+    });
+  }
+  /** One 2D stream ("RC" blocks): float64 values (GC) or the delta code of the 3D data, block by block. */
+  function lssStream(raw) {
+    if (!raw || raw.length < 24) return null;
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    if (dv.getInt16(0, true) !== 17234) return null;
+    const rate = dv.getInt32(4, true), n = dv.getInt32(8, true);
+    let y;
+    // GC: plain float64 values; LC: delta code as in the 3D data
+    if (raw.length === 24 + 8 * n) { y = new Float64Array(n); for (let i = 0; i < n; i++) y[i] = dv.getFloat64(24 + 8 * i, true); }
+    else { const rows = lcdMatrix(raw); let m = 0; rows.forEach((r) => { m += r.length; }); y = new Float64Array(m); let o = 0; rows.forEach((r) => { y.set(r, o); o += r.length; }); }
+    return { rate, y };
+  }
+  /** Gradient (% B) from the LC method time program: command 5 = B concentration, linear between entries. */
+  function lcGradient(c, tEnd) {
+    const raw = c.read('GUMM_Information/ShimadzuLC.1/GUC.1.METHOD'); if (!raw) return null;
+    const t = new TextDecoder('utf-16le').decode(raw);
+    const f32 = (h) => { const b = new Uint8Array(4); for (let i = 0; i < 4; i++) b[i] = parseInt(h.substr(2 * i, 2), 16); return new DataView(b.buffer).getFloat32(0, true); };
+    const prog = t.match(/PgN="[^"]*TIMEPROG"[\s\S]*?<\/TP>/); if (!prog) return null;
+    const ev = Array.from(prog[0].matchAll(/TMPGtime"><Val>([0-9A-F]{8})<\/Val>[\s\S]*?TMPGcode"><Val>(\d+)<\/Val>[\s\S]*?TMPGdata"><Val>([0-9A-F]{8})?<\/Val>/g), (m) => ({ t: f32(m[1]), code: +m[2], v: m[3] ? f32(m[3]) : 0 }));
+    const b = ev.filter((e) => e.code === 5); if (!b.length) return null;
+    const stop = ev.find((e) => e.code === 97);
+    const end = Math.max(stop ? stop.t : 0, tEnd || 0, b[b.length - 1].t);
+    const init = (() => { const m = t.match(/ID="(?:BGE|LPGE|TGE|BGEx2)\$bconc"><Val>([0-9A-F]{8})/); return m ? f32(m[1]) : 0; })();
+    const x = [0], y = [init];
+    for (const e of b) { x.push(e.t); y.push(e.v); }
+    x.push(end); y.push(b[b.length - 1].v);
+    const flow = ev.filter((e) => e.code === 4);
+    return { x, y, flow: flow.length ? flow[0].v : null };
+  }
+  /** Extra channels of a LabSolutions file → spectra (detector chromatograms, pump pressure, gradient). */
+  function lssChannels(c, nm, opt = {}) {
+    const out = [], items = lssItems(c);
+    const label = (d) => { const m = d.dsid.match(/\.(DET|AD|RF|PDA|ELSD|CDD|RID)\.(\d+)\.CH#(\d+)/i) || d.dsid.match(/\.(DET)\.(\d+)\.(\w+)/i); if (!m) return d.dsid; const u = m[1].toUpperCase(); return u === 'AD' ? `AD${m[2]}${c.paths.has('GUMM_Information/GUM_ELSD.1/ELSD_MethodStream') ? ' (ELSD)' : ''}` : u === 'RF' ? 'RF (fluorescence)' : u === 'DET' ? (opt.gc ? 'FID / detector' : `detector ${String.fromCharCode(64 + +m[3])}`) : u; };
+    for (const d of items) {
+      const chrom = /CH#|DetCh/i.test(d.dsid), pres = /PUMP.*ST#/i.test(d.dsid) && d.units.includes('MPa');
+      if (!chrom && !pres) continue;
+      const st = lssStream(c.read(`LSS Raw Data/${chrom ? 'Chromatogram' : 'StatusLog'} Ch${d.cn}`)); if (!st || st.y.length < 2) continue;
+      const rate = (st.rate > 0 ? st.rate : d.rate || 1000) / 60000, cf = Number.isFinite(d.cf) && d.cf ? d.cf : 1;
+      const x = new Float64Array(st.y.length); for (let i = 0; i < x.length; i++) x[i] = i * rate;
+      // chromatograms: raw × CF = µV → mV
+      // chromatograms: raw × CF = µV → mV; pump pressure: raw × CF = kgf/cm² → MPa
+      const y = Float64Array.from(st.y, (v) => (chrom ? v * cf / 1000 : v * cf / 10.19716));
+      if (!chrom) { let lo = Infinity, hi = -Infinity; for (const v of y) { if (v < lo) lo = v; if (v > hi) hi = v; } if (hi - lo < 0.02 * Math.abs(hi) || hi > 200) continue; } // pump not connected / not logged
+      const what = chrom ? label(d) : `pressure (pump ${/ST#(\d+)/.test(d.dsid) ? String.fromCharCode(64 + +d.dsid.match(/ST#(\d+)/)[1]) : ''})`;
+      out.push(SS.makeSpectrum({ name: `${nm} – ${what}`, x, y, xUnit: 'min', yUnit: chrom ? 'mV' : 'MPa', meta: { Technique: opt.gc ? 'GC' : chrom ? 'HPLC' : 'HPLC (pump log)', Detector: what, Instrument: 'Shimadzu LabSolutions', Format: `Shimadzu (.${opt.gc ? 'gcd' : 'lcd'})`, Channel: d.dsid } }));
+    }
+    if (!opt.gc) {
+      const tEnd = out.length ? out[0].x[out[0].x.length - 1] : opt.tEnd;
+      const g = lcGradient(c, tEnd);
+      if (g) out.push(SS.makeSpectrum({ name: `${nm} – gradient % B`, x: g.x, y: g.y, xUnit: 'min', yUnit: 'pctB', meta: { Technique: 'HPLC (method)', Detector: 'gradient', Instrument: 'Shimadzu LabSolutions', Format: 'Shimadzu (.lcd)', Origin: 'time program of the LC method (B concentration)', ...(g.flow != null ? { 'Flow (mL/min)': g.flow } : {}) } }));
+    }
+    out.forEach((s) => { s.sample = { name: nm }; s.source = opt.src; });
+    return out;
+  }
+  function gcd(buf, name) {
+    const c = cfb(buf), nm = stem(name);
+    const out = lssChannels(c, nm, { gc: true, src: base(name) });
+    if (!out.length) throw new Error('Shimadzu .gcd: soubor neobsahuje chromatogram.');
+    return out;
+  }
+
   function lcd(buf, name) {
     const c = cfb(buf);
     const raw = c.read('PDA 3D Raw Data/3D Raw Data');
-    if (!raw || !raw.length) throw new Error('Shimadzu .lcd: soubor neobsahuje data z PDA detektoru (jiné detektory zatím nečteme).');
+    if (!raw || !raw.length) {
+      const extra = lssChannels(c, stem(name), { src: base(name) });
+      if (extra.some((s) => s.yUnit === 'mV')) return extra;
+      throw new Error('Shimadzu .lcd: soubor neobsahuje data z detektorů, které umíme číst.');
+    }
     const wt = c.read('PDA 3D Raw Data/Wavelength Table'), wd = new DataView(wt.buffer, wt.byteOffset, wt.byteLength);
     const nw = wd.getInt32(0, true), wl = new Float64Array(nw); for (let i = 0; i < nw; i++) wl[i] = wd.getInt32(4 + 4 * i, true) / 100;
     const mp = c.read('PDA 3D Raw Data/Max Plot'); const dtMs = mp && mp.length >= 8 ? new DataView(mp.buffer, mp.byteOffset, mp.byteLength).getInt32(4, true) : 0;
@@ -201,6 +279,8 @@
     out.forEach((s) => { s.sample = { name: nm }; });
     // the whole time × wavelength matrix stays in memory with the chromatogram (UV spectrum at any time, other wavelengths)
     SS.pdaData.set(out[0].id, { t, wl, rows, scale: 1 / 1000 });
+    // other detectors (AD2 = ELSD, RF fluorescence…), pump pressure and the gradient from the method
+    try { out.push(...lssChannels(c, nm, { src: base(name), tEnd: t[t.length - 1] })); } catch (e) { /* the PDA data stay */ }
     return out;
   }
   // ---------- SQLite (read-only, enough for table scans) ----------
@@ -327,8 +407,12 @@
     if (ext === 'raw') throw new Error('Thermo Xcalibur (.raw) je uzavřený formát – převeďte soubor na mzML (MSConvert, ProteoWizard) nebo exportujte spektrum jako text.');
     if (ext === 'mnova') throw new Error('MestReNova (.mnova) je uzavřený formát – v MestReNova exportujte spektrum jako JCAMP-DX, nebo otevřete původní složku Bruker.');
     if (ext === 'opju') throw new Error('Origin (.opju) je uzavřený formát – v Originu exportujte data jako CSV nebo ASCII.');
+    if (ext === 'ami') throw new Error('Spectral Instruments Imaging (.ami) jsou obrazová data (in vivo fluorescence/FLIM) – vyexportujte z Aura naměřené hodnoty oblastí (ROI) jako CSV.');
+    if (ext === 'upp') throw new Error('Projekt SPR (.upp, ÚFE AV ČR) zatím neumíme číst – v programu přístroje exportujte senzorgramy nebo spektra jako text (CSV/TXT).');
+    if (ext === 'cif') throw new Error('Soubor CIF je krystalová struktura, ne spektrum – simulovaný práškový difraktogram zatím nepočítáme.');
     if (ext === 'vaf') throw new Error('ASTRA 5 (.vaf) je databáze MS Access – otevřete soubor v ASTRA 6 nebo novější a uložte jako .afe.');
     if (isOLE(u8) && ext === 'lcd') return lcd(buffer, name);
+    if (isOLE(u8) && ext === 'gcd') return gcd(buffer, name);
     if (isSpecord(u8)) return specord(buffer, name);
     if (ext === 'spectrum') { const text = IO.decodeText(buffer); if (isBiotageDAD(name, text)) return biotageDAD(text, name); }
     if (ext === 'xml' || (u8[0] === 0x3C && u8.length > 40)) {
@@ -337,5 +421,5 @@
     }
     return orig(name, buffer);
   };
-  SS.formats = { specord, biotage, biotageDAD, lcd, astra, cfb, sqlite, lcdMatrix };
+  SS.formats = { specord, biotage, biotageDAD, lcd, gcd, lssChannels, astra, cfb, sqlite, lcdMatrix };
 })();

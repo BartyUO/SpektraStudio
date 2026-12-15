@@ -37,10 +37,15 @@ input[type=range] { width: 100%; accent-color: var(--acc); }
 .top .tools { display: flex; gap: 2px; align-items: center; white-space: nowrap; }
 
 /* ---------- tři zóny ---------- */
-.shell { flex: 1; display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; min-height: 0; }
-.shell.left-col { grid-template-columns: 34px minmax(0, 1fr) 320px; }
+.shell { flex: 1; display: grid; grid-template-columns: var(--leftw, 240px) minmax(0, 1fr) var(--rightw, 320px); min-height: 0; }
+.shell.left-col { grid-template-columns: 34px minmax(0, 1fr) var(--rightw, 320px); }
 .left, .right { background: var(--panel); min-height: 0; display: flex; flex-direction: column; }
-.left { border-right: 1px solid var(--line); }
+.left { border-right: 1px solid var(--line); position: relative; }
+.right { position: relative; }
+.pane-resize { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 5; }
+.left > .pane-resize { right: -4px; } .right > .pane-resize { left: -4px; }
+.pane-resize:hover, .pane-resize.on { background: var(--acc-bg); }
+.shell.left-col .left > .pane-resize { display: none; }
 .right { border-left: 1px solid var(--line); overflow-y: auto; }
 .center { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--ink3); font-weight: 600; }
@@ -275,7 +280,7 @@ table.nmr tbody tr { cursor: pointer; }
 table.gcp tbody tr { cursor: pointer; }
 table.gcp tr.sel td { background: #e8f0fd; }
 .ms-lower { padding: 4px 10px; overflow: auto; height: 100%; }
-.ms-lower .lower-head { position: static; margin: 2px 0 6px; font-size: 11px; color: #6b7383; }
+.ms-lower .lower-head { position: static; margin: 2px 0 6px; font-size: 11px; color: #6b7383; text-transform: none; letter-spacing: 0; pointer-events: auto; }
 /* Sample module */
 #modules .mod-sample { margin-left: 14px; border-left: 1px solid #e3e6eb; padding-left: 14px; }
 .smp-page { padding: 14px 18px; overflow: auto; height: 100%; box-sizing: border-box; }
@@ -311,3 +316,6 @@ table.db svg { display: block; }
 .pda-map canvas { display: block; margin: 4px 0 0 8px; cursor: crosshair; }
 .pda-tabs { margin-right: 8px; vertical-align: middle; text-transform: none; letter-spacing: 0; }
 .pda-tabs button { font-size: 11px; padding: 1px 8px; }
+.pk-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pk-chips span { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line2); border-radius: 5px; padding: 0 0 0 6px; font-size: 12px; }
+.pk-chips button { padding: 0 5px; }

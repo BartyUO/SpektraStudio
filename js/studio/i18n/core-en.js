@@ -46,12 +46,16 @@ window.SS = window.SS || {};
   'SPECORD: data nenalezena.': 'SPECORD: data not found.',
   'SPECORD: neplatný počet bodů.': 'SPECORD: invalid number of points.',
   'Shimadzu .lcd: data PDA nelze přečíst.': 'Shimadzu .lcd: the PDA data cannot be read.',
-  'Shimadzu .lcd: soubor neobsahuje data z PDA detektoru (jiné detektory zatím nečteme).': 'Shimadzu .lcd: the file has no PDA detector data (other detectors are not read yet).',
   'Malvern Zetasizer (.dts) zatím neumíme číst – v programu Zetasizer exportujte výsledky jako text (CSV).': 'Malvern Zetasizer (.dts) cannot be read yet – export the results from the Zetasizer software as text (CSV).',
   'Thermo Xcalibur (.raw) je uzavřený formát – převeďte soubor na mzML (MSConvert, ProteoWizard) nebo exportujte spektrum jako text.': 'Thermo Xcalibur (.raw) is a closed format – convert the file to mzML (MSConvert, ProteoWizard) or export the spectrum as text.',
   'MestReNova (.mnova) je uzavřený formát – v MestReNova exportujte spektrum jako JCAMP-DX, nebo otevřete původní složku Bruker.': 'MestReNova (.mnova) is a closed format – export the spectrum from MestReNova as JCAMP-DX, or open the original Bruker folder.',
   'Origin (.opju) je uzavřený formát – v Originu exportujte data jako CSV nebo ASCII.': 'Origin (.opju) is a closed format – export the data from Origin as CSV or ASCII.',
   'Biotage: neznámý formát souboru .spectrum.': 'Biotage: unknown .spectrum file format.',
+  'Spectral Instruments Imaging (.ami) jsou obrazová data (in vivo fluorescence/FLIM) – vyexportujte z Aura naměřené hodnoty oblastí (ROI) jako CSV.': 'Spectral Instruments Imaging (.ami) holds image data (in vivo fluorescence / FLIM) – export the ROI measurements from Aura as CSV.',
+  'Projekt SPR (.upp, ÚFE AV ČR) zatím neumíme číst – v programu přístroje exportujte senzorgramy nebo spektra jako text (CSV/TXT).': 'SPR project (.upp, IPE CAS) cannot be read yet – export the sensorgrams or spectra from the instrument software as text (CSV/TXT).',
+  'Soubor CIF je krystalová struktura, ne spektrum – simulovaný práškový difraktogram zatím nepočítáme.': 'A CIF file is a crystal structure, not a spectrum – a simulated powder pattern is not computed yet.',
+  'Shimadzu .gcd: soubor neobsahuje chromatogram.': 'Shimadzu .gcd: the file contains no chromatogram.',
+  'Shimadzu .lcd: soubor neobsahuje data z detektorů, které umíme číst.': 'Shimadzu .lcd: the file contains no data from detectors we can read.',
 };
 /* Messages with numbers or names: [regex on Czech, English replacement]. */
 window.SS.studioI18n.coreErrEnRe = [

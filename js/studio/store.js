@@ -77,7 +77,7 @@
   /** Decimals for band positions / smallest matching tolerance by x unit. */
   ST.xDec = (u) => (u === 'ppm' || u === 'min' ? 2 : u === 'nm' || u === 'eV' ? 1 : 0);
   ST.minTol = (u) => (u === 'ppm' ? 0.003 : u === 'min' ? 0.005 : u === 'eV' ? 0.005 : 2);
-  ST.techLabel = (s) => (ST.isGCMS && ST.isGCMS(s) ? 'GC-MS' : ST.isNMR(s) ? 'NMR' + (s.meta && s.meta.Nucleus ? ' ' + (SS.bruker ? SS.bruker.nucPretty(s.meta.Nucleus) : s.meta.Nucleus) : '') : ST.isRaman(s) ? 'Raman' : ST.isIR(s) ? (ST.isATR(s) ? 'IR · ATR' : 'IR') : ST.isUV(s) ? 'UV-Vis' : (s.meta && s.meta.Technique ? s.meta.Technique + (s.meta.Detector ? ' · ' + s.meta.Detector : '') : s.xUnit));
+  ST.techLabel = (s) => (ST.isGCMS && ST.isGCMS(s) ? (/LC-MS/.test((s.meta && s.meta.Technique) || '') ? 'LC-MS' + (s.meta.Polarity ? (/^neg/i.test(s.meta.Polarity) ? ' −' : ' +') : '') : 'GC-MS') : ST.isNMR(s) ? 'NMR' + (s.meta && s.meta.Nucleus ? ' ' + (SS.bruker ? SS.bruker.nucPretty(s.meta.Nucleus) : s.meta.Nucleus) : '') : ST.isRaman(s) ? 'Raman' : ST.isIR(s) ? (ST.isATR(s) ? 'IR · ATR' : 'IR') : ST.isUV(s) ? 'UV-Vis' : (s.meta && s.meta.Technique ? s.meta.Technique + (s.meta.Detector ? ' · ' + s.meta.Detector : '') : s.xUnit));
   ST.metaText = (s) => [s.name, s.source, ...Object.entries(s.meta || {}).map(([k, v]) => k + ' ' + v)].join(' ');
   ST.isATR = (s) => /\bATR\b|diamond|diamant|smart ?itr|itr\b/i.test(ST.metaText(s));
 
@@ -165,7 +165,7 @@
     const added = [], errs = [];
     for (const en of entries) {
       if (SS.agilent && /\.D$/i.test(en.name)) {
-        try { const r = await SS.agilent.readFolder(SS.bruker.fromEntry(en)); if (ST.msData) ST.msData.set(r.spectrum.id, r); added.push(r.spectrum); } catch (e) { errs.push(`${en.name}: ${ST.errT(e.message)}`); }
+        try { const r = await SS.agilent.readFolderAll(SS.bruker.fromEntry(en)); if (ST.msData) r.ms.forEach((v, k) => ST.msData.set(k, v)); added.push(...r.spectra); } catch (e) { errs.push(`${en.name}: ${ST.errT(e.message)}`); }
         continue;
       }
       try { const r = await SS.bruker.readAny(SS.bruker.fromEntry(en)); added.push(...r.spectra); errs.push(...r.errors.map(ST.errT)); if (!r.spectra.length && !r.errors.length) errs.push(`${en.name}: ${__('no Bruker NMR or Agilent GC-MS data in the folder (use “Folder” for other spectrum files)')}`); } catch (e) { errs.push(`${en.name}: ${ST.errT(e.message)}`); }

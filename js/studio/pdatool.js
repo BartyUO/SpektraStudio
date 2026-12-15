@@ -25,10 +25,11 @@
       P.loading = true; P.tried = s.id;
       (async () => {
         try {
-          const f = await (await W.dir.getFileHandle(s.srcFile.name)).getFile();
-          const r = await SS.io.loadBuffer(f.name, await f.arrayBuffer());
-          const m = r && r[0] && SS.pdaData.get(r[0].id);
-          if (m) { SS.pdaData.set(s.id, m); SS.pdaData.delete(r[0].id); }
+          let r;
+          if (s.srcFile.folder === 'agilent') r = (await SS.agilent.readFolderAll(SS.bruker.fromHandle(await ST.wsDirAt(s.srcFile.name)))).spectra;
+          else { const f = await (await W.dir.getFileHandle(s.srcFile.name)).getFile(); r = await SS.io.loadBuffer(f.name, await f.arrayBuffer()); }
+          const q = (r || []).find((x) => SS.pdaData.has(x.id)), m = q && SS.pdaData.get(q.id);
+          if (m) { SS.pdaData.set(s.id, m); (r || []).forEach((x) => SS.pdaData.delete(x.id)); }
         } catch (e) { /* file not in this folder */ }
         P.loading = false; ctx.refresh();
       })();
@@ -113,7 +114,7 @@
     const el = $('anLower'); if (!el) return;
     P.sp = null;
     const ph = (t) => `<div class="placeholder" style="padding:16px"><span class="hint">${t}</span></div>`;
-    if (!s) { el.innerHTML = ph(__('Select an HPLC-PDA chromatogram (Shimadzu .lcd).')); return; }
+    if (!s) { el.innerHTML = ph(__('Select a chromatogram with diode-array data (Shimadzu .lcd, Agilent .UV, Biotage .result.spectrum).')); return; }
     if (!d) { el.innerHTML = ph(P.loading ? __('Loading PDA data…') : __('The PDA data are not in memory – open the folder with the .lcd file again.')); return; }
     const tabs = `<span class="seg sm pda-tabs"><button data-pv="uv" class="${P.view === 'uv' ? 'on' : ''}">${__('UV spectrum')}</button><button data-pv="map" class="${P.view === 'map' ? 'on' : ''}">${__('3D map')}</button></span> `;
     const wire = () => el.querySelectorAll('[data-pv]').forEach((b) => b.addEventListener('click', () => { P.view = b.dataset.pv; ctx.refresh(); }));
@@ -189,11 +190,11 @@
 
   function right(el, ctx) {
     const s = ST.active();
-    if (!ST.isPDA(s)) { el.innerHTML = `<div class="sec"><h3>HPLC-PDA</h3><p class="hint">${__('Select an HPLC-PDA chromatogram (Shimadzu .lcd).')}</p></div>`; return; }
+    if (!ST.isPDA(s)) { el.innerHTML = `<div class="sec"><h3>HPLC-PDA</h3><p class="hint">${__('Select a chromatogram with diode-array data (Shimadzu .lcd, Agilent .UV, Biotage .result.spectrum).')}</p></div>`; return; }
     const d = SS.pdaData && SS.pdaData.get(s.id);
     const peaks = peaksOf(s);
     const m = s.meta || {};
-    let h = `<div class="sec"><h3>${esc(s.name)}</h3><div class="kv">${['Wavelengths', 'Detection'].filter((k) => m[k] != null).map((k) => `<span>${__(k)}</span><span>${esc(m[k])}</span>`).join('')}</div></div>`;
+    let h = `<div class="sec"><h3>${esc(s.name)}</h3><div class="kv">${[['Wavelengths', __('Wavelengths')], ['Detection', __('Detection')]].filter(([k]) => m[k] != null).map(([k, lb]) => `<span>${lb}</span><span>${esc(m[k])}</span>`).join('')}</div></div>`;
     h += `<div class="sec"><h3>${__('Peaks')}</h3>${peaks.length ? `<table class="ftable gcp"><thead><tr><th>${vol(s) ? 'V (mL)' : 't (min)'}</th><th>${__('height')} (mAU)</th></tr></thead><tbody>${peaks.map((p) => `<tr data-t="${p.t}" class="${P.t != null && Math.abs(p.t - P.t) < 0.005 ? 'sel' : ''}"><td>${fmt(p.t, vol(s) ? 1 : 3)}</td><td>${fmt(p.h, 0)}</td></tr>`).join('')}</tbody></table>` : `<p class="hint">${__('No peaks found.')}</p>`}</div>`;
     h += `<div class="sec"><h3>${__('UV spectrum')}</h3><label class="chk"><input type="checkbox" id="pdaBg" ${P.bg ? 'checked' : ''}> ${__('subtract background (spectrum at the start of the peak)')}</label>
       <div class="row" style="margin-top:6px;gap:4px;flex-wrap:wrap"><button class="primary" id="pdaAdd" ${P.sp ? '' : 'disabled'}>${__('Add UV spectrum to set')}</button><button id="pdaText" ${P.mx && P.mx.length ? '' : 'disabled'}>${__('Copy λmax')}</button></div></div>`;

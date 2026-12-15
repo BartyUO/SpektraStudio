@@ -11,7 +11,7 @@
   const S = ST.state, esc = ST.esc;
   const $ = (id) => document.getElementById(id);
   const OUT = 'Spektra', SUB = 'upravena', PROJ = 'projekt.spektra.json';
-  const SPEC_RE = ST.SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|afe[678]|vaf|dts|raw|mnova|opju|0|1|2|3|4|5|6|7|8|9)$|\.result\.(xml|spectrum)$/i;
+  const SPEC_RE = ST.SPEC_RE = /\.(spa|spg|jdx|dx|jcamp|csv|txt|dpt|prn|spc|xy|asc|dat|tsv|lcd|gcd|afe[678]|vaf|dts|raw|mnova|opju|ami|upp|cif|0|1|2|3|4|5|6|7|8|9)$|\.result\.(xml|spectrum)$/i;
   const safe = (t) => String(t || 'spektrum').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'spektrum';
 
   const W = ST.ws = { dir: null, name: '', stack: [], subdirs: [], files: [], savedAt: null, saving: false, err: null, written: new Map() };
@@ -63,6 +63,9 @@
       }
       else if (SPEC_RE.test(h.name) && !/\.spektra\.json$/i.test(h.name)) files.push(h);
     }
+    // Biotage: the .result.xml is left out when the diode-array .result.spectrum of the same run is there
+    const names = new Set(files.map((f) => f.name.toLowerCase()));
+    for (let i = files.length - 1; i >= 0; i--) if (/\.result\.xml$/i.test(files[i].name) && names.has(files[i].name.toLowerCase().replace(/\.xml$/, '.spectrum'))) files.splice(i, 1);
     const cmp = (a, b) => a.localeCompare(b, 'cs', { numeric: true });
     files.sort((a, b) => cmp(a.name, b.name)); subdirs.sort(cmp);
     return { files, subdirs };
@@ -91,8 +94,8 @@
     const d = SS.bruker.fromHandle(h);
     return {
       name: h.name + '/', folder: 'agilent', handle: h,
-      async getFile() { const l = await d.list(); const e = l.find((x) => /^data\.ms$/i.test(x.name)); const f = e ? await d.file(e.name) : null; return { name: h.name + '/', size: f ? f.size : 0, lastModified: f ? f.lastModified : 0 }; },
-      load: async () => { const r = await SS.agilent.readFolder(d); if (ST.msData) ST.msData.set(r.spectrum.id, r); return [r.spectrum]; },
+      async getFile() { const l = await d.list(); const e = l.find((x) => /^data\.ms$/i.test(x.name)) || l.find((x) => /^msd\d\.ms$|\.uv$|\.ch$/i.test(x.name)); const f = e ? await d.file(e.name) : null; return { name: h.name + '/', size: f ? f.size : 0, lastModified: f ? f.lastModified : 0 }; },
+      load: async () => { const r = await SS.agilent.readFolderAll(d); if (ST.msData) r.ms.forEach((v, k) => ST.msData.set(k, v)); return r.spectra; },
     };
   }
   async function loadFile(fh) {
@@ -220,6 +223,11 @@
     if (!W.dir || W.saving) return;
     W.saving = true;
     try {
+      // nothing of the user's yet (only looking at the folder): no Spektra subfolder is created
+      let exists = true; try { await W.dir.getDirectoryHandle(OUT); } catch (e) { exists = false; }
+      const work = S.spectra.some((s) => s.steps.some((q) => !q.off) || s.ready || s.derived || (s.nmr && ((s.nmr.signals && s.nmr.signals.length) || s.nmr.peaks)) || (s.tags && s.tags.length))
+        || (S.figures && S.figures.length) || (S.discuss && S.discuss.length);
+      if (!exists && !work) return;
       if (!(await canWrite(W.dir, false))) throw new Error(__('no write permission'));
       const out = await W.dir.getDirectoryHandle(OUT, { create: true });
       const p = ST.projectData({ lean: true });
@@ -227,10 +235,11 @@
       if (W.orphans && W.orphans.length) p.spectra.push(...W.orphans.filter((o) => !S.spectra.some((s) => s.id === o.id)));
       p.workspace = { folder: W.name, note: __('Files in the folder are not modified. This file holds the edits, figures and discussion bands.') };
       await writeText(out, PROJ, JSON.stringify(p));
-      const sub = await out.getDirectoryHandle(SUB, { create: true });
+      let sub = null; // created only with the first edited spectrum
       for (const s of S.spectra) {
         const has = s.steps.some((q) => !q.off) || s.derived;
         if (!has || W.written.get(s.id) === s.rev) continue;
+        if (!sub) sub = await out.getDirectoryHandle(SUB, { create: true });
         await writeText(sub, fileBase(s) + '.csv', csvOf(s));
         W.written.set(s.id, s.rev);
       }

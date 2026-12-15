@@ -5,7 +5,7 @@ const JS = path.join(__dirname, '..', 'js');
 const ctx = { console, Math, Float64Array, Float32Array, Int32Array, Uint8Array, Uint16Array, Uint32Array, DataView, ArrayBuffer, TextDecoder, Error, Map, Set, Promise, JSON, Number, String, Array, Object, RegExp, isFinite, parseFloat, parseInt };
 ctx.window = ctx; ctx.self = ctx; vm.createContext(ctx);
 for (const f of ['core.js', 'bruker.js', 'agilent.js']) vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), ctx, { filename: f });
-const { bruker: B, agilent: A } = ctx.SS;
+const { bruker: B, agilent: A } = ctx.SS; ctx.SS.pdaData = ctx.SS.pdaData || new Map(); // set up by formats.js in the app
 
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) fails++; };
@@ -110,6 +110,43 @@ function dataMS(file, scans) {
     ok(g.peaks.length === 1 && g.peaks[0].rt === 3.5 && g.peaks[0].height === 17000, 'Agilent: RESULTS.CSV integration');
     let bad = null; try { A.parseMS(new ArrayBuffer(1024)); } catch (e) { bad = e.message; }
     ok(/not an MSD/.test(bad || ''), 'Agilent: foreign file rejected');
+
+    // ---------- Agilent LC: DAD .ch ("130", big endian) and .UV ("131", little-endian scans) ----------
+    const LC = path.join(tmp, 'lc', 'RUN1.D'), npt = 600, k = 1000 / 2097152;
+    const peak = (i) => Math.round(Math.exp(-(((i - 300) / 12) ** 2)) * 2e6);
+    { const b = Buffer.alloc(0x1400 + npt * 6 + 64); b[1] = 0x31; b[2] = 0x33; b[3] = 0x30; b.writeUInt16BE(0x1400 / 512 + 1, 0x10A); b.writeInt32BE(0, 0x11A); b.writeInt32BE(600000, 0x11E); b.writeDoubleBE(k, 0x127C);
+      const u = 'mAU'; b[0x104C] = u.length; b.write(u, 0x104D, 'utf16le'); const sg = 'DAD1 C, Sig=254,4 Ref=off'; b[0x1075] = sg.length; b.write(sg, 0x1076, 'utf16le');
+      let o = 0x1400, prev = 0; const out = []; for (let i = 0; i < npt; i++) out.push(peak(i));
+      for (let i = 0; i < npt; i += 255) { const m = Math.min(255, npt - i); b[o] = 0x10; b[o + 1] = m; o += 2; for (let j = 0; j < m; j++) { const v = out[i + j]; if (Math.abs(v - prev) > 32000) { b.writeInt16BE(-32768, o); b.writeInt32BE(v, o + 2); o += 6; } else { b.writeInt16BE(v - prev, o); o += 2; } prev = v; } }
+      put(path.join(LC, 'DAD1C.ch'), b.subarray(0, o + 2)); }
+    { const nw = 51, ns = 100, b = Buffer.alloc(0x1000 + ns * (22 + nw * 6)); b[1] = 0x31; b[2] = 0x33; b[3] = 0x31; b.writeUInt16BE(0x1000 / 512 + 1, 0x10A); b.writeUInt32BE(ns, 0x116); b.writeDoubleBE(k, 0xC0D);
+      let o = 0x1000; for (let i = 0; i < ns; i++) { const st = o; b.writeUInt32LE(Math.round(i * 6000), o + 4); b.writeUInt16LE(200 * 20, o + 8); b.writeUInt16LE(400 * 20, o + 10); b.writeUInt16LE(4 * 20, o + 12); o += 22; let prev = 0;
+        for (let j = 0; j < nw; j++) { const v = Math.round(Math.exp(-(((i - 50) / 5) ** 2)) * Math.exp(-(((j - 20) / 6) ** 2)) * 2e6); if (Math.abs(v - prev) > 32000) { b.writeInt16LE(-32768, o); b.writeInt32LE(v, o + 2); o += 6; } else { b.writeInt16LE(v - prev, o); o += 2; } prev = v; }
+        b.writeUInt16LE(o - st, st + 2); }
+      put(path.join(LC, 'DAD1.UV'), b.subarray(0, o)); }
+    const lf = fromFs(LC); ok(await A.isDataFolder(lf), 'Agilent LC: .D folder with .ch / .UV recognised');
+    const la = await A.readFolderAll(lf), ch = la.spectra.find((q) => /254/.test(q.name)), uv = la.spectra.find((q) => /max plot/.test(q.name));
+    ok(ch && ch.x.length === npt && Math.abs(apex(ch) - 5.0) < 0.02 && Math.abs(Math.max(...ch.y) - 2e6 * k) < 0.01, `Agilent .ch: signal 254 nm, apex ${ch ? apex(ch).toFixed(3) : '?'} min, height in mAU`);
+    ok(uv && uv.x.length === 100 && Math.abs(apex(uv) - 5.0) < 0.11, `Agilent .UV: DAD max plot (100 scans, apex ${uv ? apex(uv).toFixed(2) : '?'} min)`);
+    const pu = A.parseUV(fs.readFileSync(path.join(LC, 'DAD1.UV')).buffer.slice(0));
+    ok(pu.wl.length === 51 && pu.wl[20] === 280 && pu.rows[50][20] === 2e6, 'Agilent .UV: wavelength axis 200–400 nm and spectrum values');
+
+    // ---------- Bruker ParaVision 1D spectrum (MRS) ----------
+    const PV = path.join(tmp, 'mri', 'scan'), n31 = 512;
+    for (const e of ['1', '2']) {
+      const ed = path.join(PV, e);
+      put(path.join(ed, 'acqp'), '##TITLE=x\n##END=\n');
+      put(path.join(ed, 'method'), `##$Method=<Bruker:${e === '1' ? 'FLASH' : 'SINGLEPULSE'}>\n##$PVM_FrqWorkPpm=( 8 )\n0 0 0 0 0 0 0 0\n##$PVM_SpecOffsetppm=0\n##$PVM_NAverages=30\n##END=\n`);
+      put(path.join(ed, 'pdata', '1', 'visu_pars'), e === '1' ? '##$VisuCoreDim=2\n##$VisuCoreDimDesc=( 2 )\nspatial spatial\n##END=\n'
+        : `##$VisuCoreDim=1\n##$VisuCoreSize=( 1 )\n${n31}\n##$VisuCoreDimDesc=( 1 )\nspectroscopic\n##$VisuCoreExtent=( 1 )\n100\n##$VisuCoreWordType=_16BIT_SGN_INT\n##$VisuCoreByteOrder=littleEndian\n##$VisuCoreDataSlope=( 1 )\n2\n##$VisuAcqImagedNucleus=( 8 )\n<31P>\n##$VisuAcqImagingFrequency=121.56\n##END=\n`);
+      const b = Buffer.alloc(n31 * 2); for (let i = 0; i < n31; i++) b.writeInt16LE(Math.round(10000 * Math.exp(-(((i - 128) / 3) ** 2))), 2 * i);
+      put(path.join(ed, 'pdata', '1', '2dseq'), b);
+    }
+    const pv = fromFs(PV);
+    ok(await B.isDataset(pv) && !(await B.isExperiment(fromFs(path.join(PV, '1')))), 'ParaVision: spectroscopic scan recognised, image scan left out');
+    const pr = await B.readAny(pv), p31 = pr.spectra[0];
+    // point 128 of 512 over 100 ppm centred on 0, axis descending in the file → +25 ppm
+    ok(pr.spectra.length === 1 && p31.xUnit === 'ppm' && Math.abs(apex(p31) - 25) < 0.3 && Math.max(...p31.y) === 20000 && p31.meta.Nucleus === '31P', `ParaVision: ³¹P spectrum, peak ${apex(p31).toFixed(2)} ppm, slope applied`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log(fails ? fails + ' FAIL' : 'VŠE OK'); if (fails) process.exitCode = 1;
 })().catch((e) => { console.error(e); fs.rmSync(tmp, { recursive: true, force: true }); process.exit(1); });

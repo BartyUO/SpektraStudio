@@ -16,8 +16,9 @@
     const W = ST.ws;
     if (W && W.dir && s.srcFile && s.srcFile.folder === 'agilent') {
       const d = SS.bruker.fromHandle(await ST.wsDirAt(s.srcFile.name));
-      const r = await SS.agilent.readFolder(d);
-      ST.msData.set(s.id, r); return r;
+      const g = await SS.agilent.readFolderAll(d);
+      const n = g.spectra.find((q) => g.ms.has(q.id) && (!s.srcFile.part || (q.srcFile && q.srcFile.part === s.srcFile.part)));
+      const r = n ? g.ms.get(n.id) : null; if (r) ST.msData.set(s.id, r); return r;
     }
     return null;
   };

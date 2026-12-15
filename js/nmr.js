@@ -177,6 +177,7 @@
     const n = x.length; if (n < 10) return [];
     const asc = x[n - 1] > x[0];
     const nz = noise(y); let ymax = -Infinity; for (let i = 0; i < n; i++) ymax = hi(ymax, y[i]);
+    if (!(ymax > 15 * nz)) return []; // nothing above the noise (empty spectrum, only the baseline)
     const thr = hi(opt.k != null ? opt.k * nz : 12 * nz, (opt.rel != null ? opt.rel : 0.004) * ymax);
     const foot = hi(3 * nz, 0.25 * thr);
     const runs = [];
@@ -205,6 +206,7 @@
   /** 13C (or any non-integrated) peak list: maxima above k·noise, merged within `minSep` ppm, sorted descending. */
   function peakList(x, y, opt = {}) {
     const nz = noise(y); let ymax = -Infinity; for (let i = 0; i < y.length; i++) ymax = hi(ymax, y[i]);
+    if (!(ymax > 15 * nz)) return [];
     const ls = lines(x, y, -Infinity, Infinity, { noise: nz, rel: opt.rel != null ? opt.rel : 0.02, minSep: opt.minSep != null ? opt.minSep : 0.05 });
     return ls.filter((l) => l.h > (opt.k || 6) * nz).map((l) => ({ x: l.x, h: l.h / ymax })).sort((p, q) => q.x - p.x);
   }
@@ -213,7 +215,7 @@
   function isSolventPeak(ppm, nuc, sk, tol) {
     const s = SOLV[sk]; if (!s) return false;
     if (nuc === '13C') return s.c.some((c) => Math.abs(ppm - c) < (tol || 0.6));
-    return Math.abs(ppm - s.h) < (tol || 0.02) || (s.water != null && Math.abs(ppm - s.water) < (tol || 0.04)) || Math.abs(ppm) < (tol || 0.02);
+    return Math.abs(ppm - s.h) < (tol || (sk === 'D2O' ? 0.15 : 0.02)) || (s.water != null && Math.abs(ppm - s.water) < (tol || 0.04)) || Math.abs(ppm) < (tol || 0.02);
   }
 
   /** Observed position of the solvent signal near its nominal value (for referencing): returns shift to add (ppm) or null.
@@ -222,7 +224,7 @@
   function referenceShift(x, y, sk, nuc) {
     const s = SOLV[sk]; if (!s) return null;
     const target = nuc === '13C' ? s.c[0] : s.h; if (target == null) return null;
-    const w = nuc === '13C' ? 0.5 : 0.08;
+    const w = nuc === '13C' ? 0.5 : sk === 'D2O' ? 0.15 : 0.08; // HDO moves with temperature (≈ 4.6–4.8 ppm)
     const ls = lines(x, y, target - w, target + w, { rel: 0.05 });
     if (!ls.length) return null;
     const obs = ls.reduce((p, q) => (Math.abs(q.x - target) < Math.abs(p.x - target) ? q : p)).x;

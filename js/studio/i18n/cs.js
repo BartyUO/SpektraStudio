@@ -910,7 +910,7 @@ window.SS = window.SS || {};
   'Records to remove from the database:': 'Záznamů k odebrání z databáze:',
   'The spectra in your set and the original files are not touched.': 'Spektra v sadě ani původní soubory se nemění.',
   'Chromatogram & UV': 'Chromatogram a UV',
-  'Select an HPLC-PDA chromatogram (Shimadzu .lcd).': 'Vyberte chromatogram HPLC-PDA (Shimadzu .lcd).',
+  'Select a chromatogram with diode-array data (Shimadzu .lcd, Agilent .UV, Biotage .result.spectrum).': 'Vyberte chromatogram s daty z diodového pole (Shimadzu .lcd, Agilent .UV, Biotage .result.spectrum).',
   'Loading PDA data…': 'Načítám data PDA…',
   'The PDA data are not in memory – open the folder with the .lcd file again.': 'Data PDA nejsou v paměti – otevřete znovu složku se souborem .lcd.',
   'Click in the chromatogram to show the UV spectrum at that time.': 'Klikněte do chromatogramu a zobrazí se UV spektrum v daném čase.',
@@ -946,6 +946,17 @@ window.SS = window.SS || {};
   'Reset to 0': 'Vynulovat',
   'Drag over the signal to use as the pivot': 'Táhněte přes signál, který má být pivotem',
   'Phase pivot': 'Pivot fáze',
+  'Drag to resize, double-click = default width': 'Táhněte pro změnu šířky, dvojklik = výchozí šířka',
+  'Remove peak': 'Odebrat pík',
+  'No peaks above the noise.': 'Žádné píky nad šumem.',
+  'No signals above the noise – the spectrum contains only the baseline.': 'Žádné signály nad šumem – spektrum obsahuje jen základní linii.',
+  'Bruker ParaVision: not a 1D spectrum (image data are not read).': 'Bruker ParaVision: nejde o 1D spektrum (obrazová data nečteme).',
+  'Bruker ParaVision: 2dseq missing.': 'Bruker ParaVision: chybí soubor 2dseq.',
+  'Bruker ParaVision: 2dseq is empty.': 'Bruker ParaVision: soubor 2dseq je prázdný.',
+  'Agilent: unknown .ch file type.': 'Agilent: neznámý typ souboru .ch.',
+  'Agilent: unknown .UV file type.': 'Agilent: neznámý typ souboru .UV.',
+  'Agilent: the .UV file contains no spectra.': 'Agilent: soubor .UV neobsahuje spektra.',
+  'Agilent: no readable data in the .D folder (DATA.MS, MSD*.MS, *.ch, *.UV).': 'Agilent: ve složce .D nejsou čitelná data (DATA.MS, MSD*.MS, *.ch, *.UV).',
 };
 (window.SS.studioI18n.csPlural = window.SS.studioI18n.csPlural || {});
 Object.assign(window.SS.studioI18n.csPlural, {
